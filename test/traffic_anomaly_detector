@@ -1,0 +1,7 @@
+traffic_anomaly_detector = TrafficAnomalyDetector(
+    time_window=10,
+    packet_threshold=1000,
+    byte_threshold=5 * 1024 * 1024,
+    connection_threshold=10,
+    protocol_thresholds={}
+)
