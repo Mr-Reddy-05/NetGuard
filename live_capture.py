@@ -15,6 +15,7 @@ from port_scan_detector import PortScanDetector
 from host_report import generate_host_report
 from dns_monitor import DNSMonitor
 from traffic_anomaly import TrafficAnomalyDetector
+from alert_engine import AlertEngine
 
 
 
@@ -23,7 +24,8 @@ def process_packet(
     host_monitor,
     port_scan_detector,
     dns_monitor=None,
-    traffic_anomaly_detector=None
+    traffic_anomaly_detector=None,
+    alert_engine=None
 ):
     """Process one TShark row and update NetGuard analysis modules."""
 
@@ -85,10 +87,18 @@ def process_packet(
     host_monitor.process_packet(packet)
 
     # Day 11: detect possible TCP port scanning.
-    alert = port_scan_detector.process_packet(packet)
+    port_scan_alert = port_scan_detector.process_packet(packet)
 
-    if alert:
-        port_scan_detector.display_alert(alert)
+    if port_scan_alert:
+        if alert_engine is not None:
+            normalized = alert_engine.process_alert(
+                "PortScanDetector", port_scan_alert
+            )
+            if normalized is not None:
+                alert_engine.display_alert(normalized)
+        else:
+            # Preserve compatibility with older direct callers.
+            port_scan_detector.display_alert(port_scan_alert)
 
     # Day 12: analyse DNS activity.
     if dns_monitor is not None:
@@ -96,7 +106,14 @@ def process_packet(
         dns_alerts = dns_monitor.process_packet(packet)
 
         for dns_alert in dns_alerts:
-            dns_monitor.display_alert(dns_alert)
+            if alert_engine is not None:
+                normalized = alert_engine.process_alert(
+                    "DNSMonitor", dns_alert
+                )
+                if normalized is not None:
+                    alert_engine.display_alert(normalized)
+            else:
+                dns_monitor.display_alert(dns_alert)
 
     # Day 13: detect unusual traffic patterns.
     if traffic_anomaly_detector is not None:
@@ -104,7 +121,14 @@ def process_packet(
         anomaly_alerts = traffic_anomaly_detector.process_packet(packet)
 
         for anomaly_alert in anomaly_alerts:
-            traffic_anomaly_detector.display_alert(anomaly_alert)
+            if alert_engine is not None:
+                normalized = alert_engine.process_alert(
+                    "TrafficAnomalyDetector", anomaly_alert
+                )
+                if normalized is not None:
+                    alert_engine.display_alert(normalized)
+            else:
+                traffic_anomaly_detector.display_alert(anomaly_alert)
 
     return packet
 
@@ -169,8 +193,11 @@ def get_tshark_environment():
 
     return environment
 
-def analyze_capture(capture_file):
+def analyze_capture(capture_file, alert_engine=None):
     """Analyse the saved PCAPNG using TShark."""
+
+    if alert_engine is None:
+        alert_engine = AlertEngine(cooldown=30)
 
     print("\nPreparing capture for offline analysis...")
 
@@ -278,7 +305,8 @@ def analyze_capture(capture_file):
                     host_monitor,
                     port_scan_detector,
                     dns_monitor,
-                    traffic_anomaly_detector
+                    traffic_anomaly_detector,
+                    alert_engine
                 )
 
                 if packet is not None:
@@ -413,8 +441,11 @@ def start_capture():
 
     try:
 
+        # Day 14: one central engine manages alerts from every detector.
+        alert_engine = AlertEngine(cooldown=30)
+
         packets, hierarchy, host_monitor, dns_monitor = analyze_capture(
-            capture_file
+            capture_file, alert_engine
         )
 
         # 1. Packet statistics.
@@ -444,6 +475,17 @@ def start_capture():
 
         # 5. Protocol hierarchy.
         display_hierarchy(hierarchy)
+
+        # 6. Day 14: unified alert summary.
+        alert_summary = alert_engine.get_summary()
+
+        print("\n" + "=" * 65)
+        print("                 CENTRAL ALERT SUMMARY")
+        print("=" * 65)
+        print(f"Total Alerts Processed : {alert_summary['total_alerts']}")
+        print(f"Suppressed Alerts      : {alert_summary['suppressed_alerts']}")
+        print(f"Active Alert Identities: {alert_summary['active_fingerprints']}")
+        print("=" * 65)
 
     except Exception as error:
 
