@@ -1,4 +1,5 @@
 import json
+import time
 from datetime import datetime, timezone
 
 from database.db import get_connection, initialize_database
@@ -39,6 +40,7 @@ class LiveDatabaseWriter:
         self.total_bytes = 0
         self.pending_traffic = {}
         self.host_snapshots = {}
+        self.last_flush_at = time.monotonic()
 
         started_at = _utc_iso()
 
@@ -68,7 +70,11 @@ class LiveDatabaseWriter:
         current["packet_count"] += 1
         current["total_bytes"] += packet_length
 
-        if self.packet_count % self.flush_every == 0:
+        now = time.monotonic()
+        if (
+            self.packet_count % self.flush_every == 0
+            or now - self.last_flush_at >= 2.0
+        ):
             self.flush(host_monitor)
 
     def _save_hosts(self, host_monitor):
@@ -204,6 +210,7 @@ class LiveDatabaseWriter:
 
         self.pending_traffic.clear()
         self.connection.commit()
+        self.last_flush_at = time.monotonic()
 
     def save_alert(self, alert):
         """Persist a normalized alert and its corresponding event."""
@@ -214,9 +221,9 @@ class LiveDatabaseWriter:
             """
             INSERT INTO alerts (
                 alert_type, severity, source_ip, description, timestamp,
-                destination_ip, detector, evidence
+                destination_ip, detector, evidence, capture_id
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 alert.get("alert_type", "UNKNOWN_ALERT"),
@@ -227,6 +234,7 @@ class LiveDatabaseWriter:
                 alert.get("destination_ip"),
                 alert.get("detector"),
                 json.dumps(evidence, default=str),
+                self.capture_id,
             )
         )
 
