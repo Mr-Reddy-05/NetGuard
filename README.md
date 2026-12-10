@@ -17,6 +17,7 @@ The project is being developed incrementally as an individual cybersecurity lear
 - [Installation](#installation)
 - [Running NetGuard](#running-netguard)
 - [Testing and Validation](#testing-and-validation)
+- [Capture and Database Integrity Verification](#capture-and-database-integrity-verification)
 - [Development Progress](#development-progress)
 - [Technical Notes](#technical-notes)
 - [Limitations](#limitations)
@@ -394,6 +395,46 @@ The central alert engine was checked for:
 - Suppressing repeated alert fingerprints during the cooldown period.
 - Maintaining emitted and suppressed alert summary counts.
 
+
+### Capture and database integrity verification – 10 December 2026
+
+Session 8 was used to validate the single-source live-capture pipeline and its SQLite accounting.
+
+The capture uses one `dumpcap` stream. The stream is written to the original PCAPNG file and passed to TShark for live packet decoding and database recording. After capture stops, NetGuard analyses the saved PCAPNG file offline.
+
+**Session details**
+
+| Metric | Result |
+| --- | ---: |
+| Capture session ID | 8 |
+| Interface | `wlo1` |
+| Session status | `COMPLETED` |
+| Packets captured | 5,273 |
+| Packets received / dropped | 5,273 / 0 |
+| PCAPNG file size | 5,092,272 bytes |
+| Total packet bytes | 4,918,476 |
+| Offline analysis packets | 5,273 |
+
+**Protocol-level comparison**
+
+The protocol totals recorded in SQLite's `traffic_summaries` table were compared with the offline PCAPNG analysis.
+
+| Protocol | Packets | Bytes |
+| --- | ---: | ---: |
+| ARP | 8 | 442 |
+| UDP | 5,265 | 4,918,034 |
+| **Total** | **5,273** | **4,918,476** |
+
+The SQLite totals matched the offline analysis exactly:
+
+- Packet count: `5,273 = 5,273`
+- Total bytes: `4,918,476 = 4,918,476`
+- Protocol packet and byte totals also matched for ARP and UDP.
+
+The test also verified that an intentional `Ctrl+C` shutdown finalized the SQLite session with status `COMPLETED`. An earlier run had been marked `FAILED` because the `tee` process received the expected SIGINT during terminal shutdown; the shutdown handling was adjusted so that this expected interrupt is not treated as a capture failure. Other non-zero `tee` exit statuses continue to be treated as errors.
+
+This validation demonstrates matching PCAPNG, offline-analysis, and SQLite accounting for this test capture. It does not establish correctness under every possible capture failure or network condition.
+
 ## Development Progress
 
 | Day | Work completed |
@@ -414,9 +455,13 @@ In the development environment, direct TShark access to capture files from the p
 
 The application also uses a temporary Wireshark configuration directory through `XDG_CONFIG_HOME`. The original PCAPNG file is preserved.
 
-### Capture and analysis are separate
+### Single-source capture, database recording, and offline analysis
 
-NetGuard first writes the original traffic capture using `dumpcap`, then performs offline analysis using TShark. This keeps the captured PCAPNG available even if a later analysis or report-generation step fails.
+During live capture, NetGuard uses one `dumpcap` stream. The stream is duplicated: one copy is saved as the original PCAPNG file, while the other is decoded by TShark and recorded in SQLite. This avoids relying on two independent live capture processes for the PCAPNG and database packet streams.
+
+After capture stops, NetGuard also analyses the saved PCAPNG file offline to produce the terminal statistics, protocol hierarchy, alerts, and host report. The SQLite session stores capture metadata, packet and byte totals, protocol summaries, observed hosts, alerts, and events.
+
+The Session 8 validation above confirmed matching packet and byte totals between the saved capture's offline analysis and the SQLite records for that run.
 
 ### Encrypted traffic
 
@@ -456,5 +501,5 @@ The project is being developed incrementally, with each detection feature valida
 ---
 
 Project: NetGuard – Network Traffic Monitoring and Threat Detection System  
-Development Progress: Completed through Day 11  
+Development Progress: Completed through Day 14  
 Project Status: Working prototype; further development in progress.
