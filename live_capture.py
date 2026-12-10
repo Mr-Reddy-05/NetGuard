@@ -17,6 +17,7 @@ from host_report import generate_host_report
 from dns_monitor import DNSMonitor
 from traffic_anomaly import TrafficAnomalyDetector
 from alert_engine import AlertEngine
+from database.live_writer import LiveDatabaseWriter
 
 
 
@@ -26,7 +27,8 @@ def process_packet(
     port_scan_detector,
     dns_monitor=None,
     traffic_anomaly_detector=None,
-    alert_engine=None
+    alert_engine=None,
+    db_writer=None
 ):
     """Process one TShark row and update NetGuard analysis modules."""
 
@@ -97,6 +99,8 @@ def process_packet(
             )
             if normalized is not None:
                 alert_engine.display_alert(normalized)
+                if db_writer is not None:
+                    db_writer.save_alert(normalized)
         else:
             # Preserve compatibility with older direct callers.
             port_scan_detector.display_alert(port_scan_alert)
@@ -113,6 +117,8 @@ def process_packet(
                 )
                 if normalized is not None:
                     alert_engine.display_alert(normalized)
+                    if db_writer is not None:
+                        db_writer.save_alert(normalized)
             else:
                 dns_monitor.display_alert(dns_alert)
 
@@ -128,8 +134,14 @@ def process_packet(
                 )
                 if normalized is not None:
                     alert_engine.display_alert(normalized)
+                    if db_writer is not None:
+                        db_writer.save_alert(normalized)
             else:
                 traffic_anomaly_detector.display_alert(anomaly_alert)
+
+    # Persist packet/protocol totals and the latest host counters in batches.
+    if db_writer is not None:
+        db_writer.record_packet(packet, host_monitor)
 
     return packet
 
@@ -413,115 +425,205 @@ def display_hierarchy(hierarchy):
 
 
 def start_capture():
-
     interface = "wlo1"
 
-    # Capture the interface's assigned IPv4/IPv6 addresses so the anomaly
-    # detector can classify inbound and outbound traffic accurately.
     local_ips = get_interface_addresses(interface)
-
     project_directory = Path(__file__).resolve().parent
 
     capture_directory = project_directory / "captures"
     capture_directory.mkdir(exist_ok=True)
 
     timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S_%f")
-
     capture_file = capture_directory / f"capture_{timestamp}.pcapng"
 
-    command = [
+    dumpcap_command = [
         "dumpcap",
         "-q",
         "-i", interface,
         "-w", str(capture_file)
     ]
 
-    process = None
+    # TShark provides the decoded packet stream while dumpcap writes the
+    # original PCAPNG file. The two processes serve separate purposes.
+    tshark_command = [
+        "tshark",
+        "-i", interface,
+        "-l",
+        "-T", "fields",
+        "-E", "separator=\\t",
+        "-E", "quote=d",
+        "-e", "frame.time_epoch",
+        "-e", "ip.src",
+        "-e", "ipv6.src",
+        "-e", "ip.dst",
+        "-e", "ipv6.dst",
+        "-e", "_ws.col.Protocol",
+        "-e", "tcp.srcport",
+        "-e", "tcp.dstport",
+        "-e", "udp.srcport",
+        "-e", "udp.dstport",
+        "-e", "tcp.flags.syn",
+        "-e", "tcp.flags.ack",
+        "-e", "frame.len",
+        "-e", "arp.src.proto_ipv4",
+        "-e", "arp.dst.proto_ipv4",
+        "-e", "eth.src",
+        "-e", "eth.dst",
+        "-e", "dns.qry.name",
+        "-e", "dns.flags.response"
+    ]
+
+    host_monitor = HostMonitor()
+    port_scan_detector = PortScanDetector(time_window=10, threshold=15)
+    dns_monitor = DNSMonitor(
+        time_window=60,
+        frequency_threshold=20,
+        long_name_threshold=100,
+        alert_cooldown=60
+    )
+    traffic_anomaly_detector = TrafficAnomalyDetector(
+        time_window=10,
+        packet_threshold=1000,
+        byte_threshold=5 * 1024 * 1024,
+        connection_threshold=10,
+        protocol_thresholds={},
+        local_ips=local_ips
+    )
+    live_alert_engine = AlertEngine(cooldown=30)
+
+    dumpcap_process = None
+    tshark_process = None
+    db_writer = None
+    capture_status = "COMPLETED"
 
     try:
-
         print("=" * 55)
         print("                 NETGUARD LIVE MONITOR")
         print("=" * 55)
-
-        print(f"\nInterface : {interface}")
+        print(f"\\nInterface : {interface}")
         print(f"Saving to : {capture_file}")
+        print("\\nLive packet analysis and database integration are starting.")
+        print("Press CTRL+C to stop monitoring.\\n", flush=True)
 
-        print("\nMonitoring network traffic continuously.")
-        print("Press CTRL+C to stop monitoring.\n", flush=True)
+        dumpcap_process = subprocess.Popen(dumpcap_command)
 
-        process = subprocess.Popen(command)
-        process.wait()
+        # A database failure must not destroy the original packet capture.
+        try:
+            db_writer = LiveDatabaseWriter(
+                interface=interface,
+                capture_file=capture_file,
+                flush_every=50
+            )
+            print(
+                f"SQLite session created: {db_writer.capture_id}",
+                flush=True
+            )
+        except Exception as error:
+            print(
+                f"Database integration unavailable; capture will continue: {error}",
+                flush=True
+            )
+
+        tshark_process = subprocess.Popen(
+            tshark_command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            bufsize=1,
+            env=get_tshark_environment()
+        )
+
+        reader = csv.reader(tshark_process.stdout, delimiter="\\t")
+
+        for row in reader:
+            if len(row) != 19:
+                continue
+
+            process_packet(
+                row,
+                host_monitor,
+                port_scan_detector,
+                dns_monitor,
+                traffic_anomaly_detector,
+                live_alert_engine,
+                db_writer
+            )
 
     except KeyboardInterrupt:
-
-        print("\n\nCtrl+C detected. Stopping capture...", flush=True)
+        print("\\n\\nCtrl+C detected. Stopping live monitoring...", flush=True)
 
     except FileNotFoundError as error:
+        capture_status = "FAILED"
+        print(f"\\nRequired program not found: {error}")
 
-        print(f"\nRequired program not found: {error}")
-        return
+    except Exception as error:
+        capture_status = "FAILED"
+        print(f"\\nLive monitoring error: {error}")
 
     finally:
+        # Stop TShark first so no more packets are written to SQLite.
+        for child in (tshark_process, dumpcap_process):
+            if child is not None and child.poll() is None:
+                child.terminate()
+                try:
+                    child.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
 
-        if process is not None:
-            process.wait()
+        if tshark_process is not None and tshark_process.stdout is not None:
+            tshark_process.stdout.close()
 
-        print("\nCapture stopped.")
+        if db_writer is not None:
+            try:
+                db_writer.finish(host_monitor, status=capture_status)
+                print("Live database session finalized.", flush=True)
+            except Exception as error:
+                print(f"Could not finalize database session: {error}")
+
+        print("\\nCapture stopped.")
 
     if not capture_file.exists() or capture_file.stat().st_size == 0:
-
-        print("\nNo valid capture file was created.")
+        print("\\nNo valid capture file was created.")
         return
 
-    print("\nOriginal PCAPNG saved successfully:")
+    print("\\nOriginal PCAPNG saved successfully:")
     print(capture_file)
-
     print(f"File size: {capture_file.stat().st_size} bytes")
 
     try:
-
-        # Day 14: one central engine manages alerts from every detector.
+        # Preserve the existing end-of-capture analysis and Word report.
         alert_engine = AlertEngine(cooldown=30)
 
-        packets, hierarchy, host_monitor, dns_monitor = analyze_capture(
+        packets, hierarchy, final_host_monitor, final_dns_monitor = analyze_capture(
             capture_file,
             alert_engine,
             local_ips
         )
 
-        # 1. Packet statistics.
         display_statistics(packets)
 
-        # 2. Save observed-host details to a Word document.
         report_directory = project_directory / "reports"
-
         report_file = report_directory / (
             f"unique_addresses_{timestamp}.docx"
         )
 
         generate_host_report(
-            host_monitor,
+            final_host_monitor,
             report_file,
             capture_file
         )
 
-        print("\nHOST DETAILS REPORT")
+        print("\\nHOST DETAILS REPORT")
         print(f"Saved Word report : {report_file}")
 
-        # 3. Compact unique-address summary.
-        display_host_summary(host_monitor)
-
-        # 4. Day 12: DNS activity summary.
-        dns_monitor.display_summary()
-
-        # 5. Protocol hierarchy.
+        display_host_summary(final_host_monitor)
+        final_dns_monitor.display_summary()
         display_hierarchy(hierarchy)
 
-        # 6. Day 14: unified alert summary.
         alert_summary = alert_engine.get_summary()
 
-        print("\n" + "=" * 65)
+        print("\\n" + "=" * 65)
         print("                 CENTRAL ALERT SUMMARY")
         print("=" * 65)
         print(f"Total Alerts Processed : {alert_summary['total_alerts']}")
@@ -530,12 +632,10 @@ def start_capture():
         print("=" * 65)
 
     except Exception as error:
-
-        print(f"\nAnalysis error: {error}")
-
+        print(f"\\nAnalysis error: {error}")
         print("Your original PCAPNG file is still saved safely.")
 
-    print("\nNetGuard session completed.")
+    print("\\nNetGuard session completed.")
 
 
 if __name__ == "__main__":
