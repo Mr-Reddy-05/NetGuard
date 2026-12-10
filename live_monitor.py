@@ -490,10 +490,10 @@ def run_live_monitor(interface):
             detectors = [
                 ("PortScanDetector", port_detector.process_packet(packet)),
             ]
-            detectors.extend(
+            detectors.append(
                 ("DNSMonitor", dns_monitor.process_packet(packet))
             )
-            detectors.extend(
+            detectors.append(
                 ("TrafficAnomalyDetector", anomaly_detector.process_packet(packet))
             )
 
