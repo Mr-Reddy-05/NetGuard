@@ -23,7 +23,7 @@ def _ensure_column(connection, table, column, definition):
         )
 
 
-def initialize_database():
+def initialize_database(quiet=False):
     """Create the schema and safely migrate older NetGuard databases.
 
     Existing records are preserved. This function never drops or recreates
@@ -89,7 +89,8 @@ def initialize_database():
         """)
 
         connection.commit()
-        print("NetGuard database initialized successfully (safe migrations applied).")
+        if not quiet:
+            print("NetGuard database initialized successfully (safe migrations applied).")
     finally:
         connection.close()
 

@@ -72,7 +72,8 @@ class LiveDatabaseWriter:
 
         now = time.monotonic()
         if (
-            self.packet_count % self.flush_every == 0
+            self.packet_count == 1
+            or self.packet_count % self.flush_every == 0
             or now - self.last_flush_at >= 2.0
         ):
             self.flush(host_monitor)
@@ -209,6 +210,14 @@ class LiveDatabaseWriter:
             )
 
         self.pending_traffic.clear()
+        self.connection.execute(
+            """
+            UPDATE capture_sessions
+            SET packet_count = ?, total_bytes = ?
+            WHERE id = ?
+            """,
+            (self.packet_count, self.total_bytes, self.capture_id)
+        )
         self.connection.commit()
         self.last_flush_at = time.monotonic()
 
