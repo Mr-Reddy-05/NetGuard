@@ -2,6 +2,7 @@ import os
 import json
 os.umask(0o027)
 import subprocess
+import signal
 import csv
 import shutil
 import tempfile
@@ -205,6 +206,94 @@ def get_tshark_environment():
     environment["XDG_CONFIG_HOME"] = str(config_directory)
 
     return environment
+
+
+def stop_capture_process(process, process_name, timeout=8):
+    """Stop a capture process gracefully, with guarded fallbacks.
+
+    Returns True when the process has exited, otherwise False.
+    """
+    if process is None:
+        return True
+
+    if process.poll() is not None:
+        return True
+
+    # SIGINT is the graceful stop signal for TShark and Dumpcap.
+    try:
+        process.send_signal(signal.SIGINT)
+    except ProcessLookupError:
+        return True
+    except PermissionError as error:
+        print(
+            f"Permission denied sending SIGINT to {process_name}: {error}",
+            flush=True
+        )
+    except OSError as error:
+        print(
+            f"Could not send SIGINT to {process_name}: {error}",
+            flush=True
+        )
+
+    try:
+        process.wait(timeout=timeout)
+        return True
+    except subprocess.TimeoutExpired:
+        print(
+            f"{process_name} did not stop after SIGINT; trying SIGTERM.",
+            flush=True
+        )
+    except ChildProcessError:
+        return process.poll() is not None
+
+    try:
+        process.terminate()
+    except ProcessLookupError:
+        return True
+    except PermissionError as error:
+        print(
+            f"Permission denied sending SIGTERM to {process_name}: {error}",
+            flush=True
+        )
+    except OSError as error:
+        print(
+            f"Could not send SIGTERM to {process_name}: {error}",
+            flush=True
+        )
+
+    try:
+        process.wait(timeout=3)
+        return True
+    except subprocess.TimeoutExpired:
+        print(
+            f"{process_name} is still running; trying SIGKILL.",
+            flush=True
+        )
+    except ChildProcessError:
+        return process.poll() is not None
+
+    try:
+        process.kill()
+    except ProcessLookupError:
+        return True
+    except PermissionError as error:
+        print(
+            f"Permission denied sending SIGKILL to {process_name}: {error}",
+            flush=True
+        )
+        return False
+    except OSError as error:
+        print(
+            f"Could not send SIGKILL to {process_name}: {error}",
+            flush=True
+        )
+        return False
+
+    try:
+        process.wait(timeout=3)
+        return True
+    except (subprocess.TimeoutExpired, ChildProcessError):
+        return process.poll() is not None
 
 
 def get_interface_addresses(interface):
@@ -436,18 +525,19 @@ def start_capture():
     timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S_%f")
     capture_file = capture_directory / f"capture_{timestamp}.pcapng"
 
+    # Dumpcap is the single live capture source. Its PCAPNG byte stream is
+    # duplicated by tee: one identical copy is saved to disk and the other
+    # is decoded by TShark for the existing packet-processing pipeline.
     dumpcap_command = [
         "dumpcap",
         "-q",
         "-i", interface,
-        "-w", str(capture_file)
+        "-w", "-"
     ]
 
-    # TShark provides the decoded packet stream while dumpcap writes the
-    # original PCAPNG file. The two processes serve separate purposes.
     tshark_command = [
         "tshark",
-        "-i", interface,
+        "-r", "-",
         "-l",
         "-T", "fields",
         "-E", "separator=\t",
@@ -492,9 +582,28 @@ def start_capture():
     live_alert_engine = AlertEngine(cooldown=30)
 
     dumpcap_process = None
+    tee_process = None
     tshark_process = None
     db_writer = None
+    reader = None
     capture_status = "COMPLETED"
+    stop_requested = False
+
+    def process_live_rows(packet_reader):
+        """Feed decoded rows through the existing NetGuard pipeline."""
+        for row in packet_reader:
+            if len(row) != 19:
+                continue
+
+            process_packet(
+                row,
+                host_monitor,
+                port_scan_detector,
+                dns_monitor,
+                traffic_anomaly_detector,
+                live_alert_engine,
+                db_writer
+            )
 
     try:
         print("=" * 55)
@@ -505,9 +614,8 @@ def start_capture():
         print("\nLive packet analysis and database integration are starting.")
         print("Press CTRL+C to stop monitoring.\n", flush=True)
 
-        dumpcap_process = subprocess.Popen(dumpcap_command)
-
-        # A database failure must not destroy the original packet capture.
+        # Open the database session before capture starts, so the first packet
+        # in the PCAPNG stream is also eligible for SQLite persistence.
         try:
             db_writer = LiveDatabaseWriter(
                 interface=interface,
@@ -524,30 +632,34 @@ def start_capture():
                 flush=True
             )
 
+        dumpcap_process = subprocess.Popen(
+            dumpcap_command,
+            stdout=subprocess.PIPE
+        )
+
+        tee_process = subprocess.Popen(
+            ["tee", str(capture_file)],
+            stdin=dumpcap_process.stdout,
+            stdout=subprocess.PIPE
+        )
+
+        # Close the parent's duplicate descriptors. The child processes keep
+        # their pipe ends, allowing EOF to propagate cleanly during shutdown.
+        dumpcap_process.stdout.close()
+
         tshark_process = subprocess.Popen(
             tshark_command,
+            stdin=tee_process.stdout,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
             bufsize=1,
             env=get_tshark_environment()
         )
+        tee_process.stdout.close()
 
         reader = csv.reader(tshark_process.stdout, delimiter="\t")
-
-        for row in reader:
-            if len(row) != 19:
-                continue
-
-            process_packet(
-                row,
-                host_monitor,
-                port_scan_detector,
-                dns_monitor,
-                traffic_anomaly_detector,
-                live_alert_engine,
-                db_writer
-            )
+        process_live_rows(reader)
 
         tshark_return_code = tshark_process.wait()
         if tshark_return_code != 0:
@@ -558,6 +670,7 @@ def start_capture():
             )
 
     except KeyboardInterrupt:
+        stop_requested = True
         print("\n\nCtrl+C detected. Stopping live monitoring...", flush=True)
 
     except FileNotFoundError as error:
@@ -569,27 +682,104 @@ def start_capture():
         print(f"\nLive monitoring error: {error}")
 
     finally:
-        # Stop TShark first so no more packets are written to SQLite.
-        for child in (tshark_process, dumpcap_process):
-            if child is not None and child.poll() is None:
-                child.terminate()
+        # Stop the one capture source first. This closes Dumpcap's PCAPNG
+        # stream; tee then finishes writing the exact same bytes to the file.
+        dumpcap_stopped = stop_capture_process(
+            dumpcap_process, "Dumpcap"
+        )
+
+        if not dumpcap_stopped:
+            capture_status = "FAILED"
+            print(
+                "WARNING: Dumpcap could not be confirmed stopped.",
+                flush=True
+            )
+
+        # Release any parent-side pipe descriptors left open by a partial
+        # startup failure. On the normal path these descriptors are already
+        # closed immediately after their downstream process is launched.
+        if dumpcap_process is not None and dumpcap_process.stdout is not None:
+            if not dumpcap_process.stdout.closed:
+                dumpcap_process.stdout.close()
+
+        if tee_process is not None and tee_process.stdout is not None:
+            if not tee_process.stdout.closed:
+                tee_process.stdout.close()
+
+        # Drain every remaining decoded row before finalizing SQLite. This is
+        # important: TShark must finish reading the tee stream, and all rows
+        # from that stream must reach the database before the session closes.
+        if reader is not None:
+            try:
+                process_live_rows(reader)
+            except Exception as error:
+                capture_status = "FAILED"
+                print(
+                    f"Could not finish processing the decoded packet stream: {error}",
+                    flush=True
+                )
+
+        # Once TShark reaches EOF it closes its input and tee can exit.
+        if tee_process is not None:
+            try:
+                tee_return_code = tee_process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                capture_status = "FAILED"
+                print("tee did not finish writing the PCAPNG file; stopping it.", flush=True)
                 try:
-                    child.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    child.kill()
-                    child.wait()
+                    tee_process.terminate()
+                    tee_return_code = tee_process.wait(timeout=3)
+                except (OSError, subprocess.TimeoutExpired):
+                    try:
+                        tee_process.kill()
+                        tee_return_code = tee_process.wait(timeout=3)
+                    except (OSError, subprocess.TimeoutExpired):
+                        tee_return_code = -1
 
-        if tshark_process is not None and tshark_process.stdout is not None:
-            tshark_process.stdout.close()
+            # When the user presses Ctrl+C, tee may also receive SIGINT
+            # from the terminal process group. That is an expected shutdown
+            # result, not a capture failure. Other non-zero exits remain errors.
+            expected_tee_interrupt = (
+                stop_requested and tee_return_code == -signal.SIGINT
+            )
 
+            if tee_return_code != 0 and not expected_tee_interrupt:
+                capture_status = "FAILED"
+                print(
+                    f"PCAPNG stream writer (tee) exited with status {tee_return_code}.",
+                    flush=True
+                )
+
+        if tshark_process is not None:
+            try:
+                tshark_return_code = tshark_process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                capture_status = "FAILED"
+                print("TShark did not finish after the capture stream closed.", flush=True)
+                tshark_return_code = None
+
+            if tshark_return_code not in (None, 0):
+                capture_status = "FAILED"
+                print(
+                    f"TShark live packet stream exited with status {tshark_return_code}.",
+                    flush=True
+                )
+
+            if tshark_process.stdout is not None:
+                try:
+                    tshark_process.stdout.close()
+                except OSError as error:
+                    print(f"Could not close TShark output: {error}", flush=True)
+
+        # Always attempt to finalize SQLite, even if process shutdown failed.
         if db_writer is not None:
             try:
                 db_writer.finish(host_monitor, status=capture_status)
                 print("Live database session finalized.", flush=True)
             except Exception as error:
-                print(f"Could not finalize database session: {error}")
+                print(f"Could not finalize database session: {error}", flush=True)
 
-        print("\nCapture stopped.")
+        print("\nCapture stopped.", flush=True)
 
     if not capture_file.exists() or capture_file.stat().st_size == 0:
         print("\nNo valid capture file was created.")

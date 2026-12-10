@@ -157,9 +157,6 @@ The packet-processing and detection modules primarily use the Python standard li
                   ORIGINAL PCAPNG
                          |
                          v
-              Temporary analysis copy
-                         |
-                         v
                        TShark
                          |
                          v
@@ -297,7 +294,7 @@ NetGuard will:
 1. Start live capture with `dumpcap`.
 2. Continue capturing until you press `Ctrl+C`.
 3. Preserve the original PCAPNG file.
-4. Analyse a temporary copy of the capture using TShark.
+4. Analyse the saved capture directly using TShark.
 5. Run packet statistics, host monitoring, DNS monitoring, port-scan detection, and traffic-anomaly detection.
 6. Display normalized alerts and summaries.
 7. Generate a timestamped Word report in `reports/`.
@@ -311,6 +308,20 @@ captures/
 reports/
 └── unique_addresses_YYYY-MM-DD_HH-MM-SS_microseconds.docx
 ```
+
+To analyse every existing `.pcapng` file directly inside `captures/` without
+starting a live capture, run:
+
+```bash
+python live_capture.py --analyze-captures
+```
+
+Each successful analysis produces a Word report in `reports/`. Captures created
+by a normal live-capture run continue to be analysed automatically. TShark must
+have read access to `captures/`; if the installed TShark is confined by a
+system security profile, its administrator must grant read access to this
+project's capture directory. NetGuard does not make capture files world-readable
+or change system security policy automatically.
 
 ## Testing and Validation
 
