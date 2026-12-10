@@ -142,7 +142,14 @@ class AlertEngine:
         if timestamp is None:
             return None
 
-        destination_ip = alert.get("destination_ip")
+        # Some detectors (for example TrafficAnomalyDetector) store the
+        # destination IP inside a nested "details" dictionary.
+        details = alert.get("details", {})
+        destination_ip = alert.get("destination_ip") or (
+            details.get("destination_ip")
+            if isinstance(details, dict)
+            else None
+        )
 
         # Preserve detector-specific information as evidence.
         excluded_fields = {

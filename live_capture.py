@@ -1,4 +1,5 @@
 import os
+import json
 os.umask(0o027)
 import subprocess
 import csv
@@ -193,8 +194,42 @@ def get_tshark_environment():
 
     return environment
 
-def analyze_capture(capture_file, alert_engine=None):
-    """Analyse the saved PCAPNG using TShark."""
+
+def get_interface_addresses(interface):
+    """Return IPv4 and IPv6 addresses assigned to a network interface."""
+
+    try:
+        result = subprocess.run(
+            ["ip", "-j", "address", "show", "dev", interface],
+            capture_output=True,
+            text=True,
+            check=True
+        )
+
+        interface_data = json.loads(result.stdout)
+        addresses = set()
+
+        for interface_entry in interface_data:
+            for address_info in interface_entry.get("addr_info", []):
+                address = address_info.get("local")
+                if address:
+                    addresses.add(address)
+
+        return addresses
+
+    except (
+        FileNotFoundError,
+        subprocess.CalledProcessError,
+        json.JSONDecodeError
+    ):
+        return set()
+
+def analyze_capture(capture_file, alert_engine=None, local_ips=None):
+    """Analyse the saved PCAPNG using TShark.
+
+    local_ips contains the IPv4/IPv6 addresses assigned to the capture interface.
+    It is optional to preserve compatibility with existing callers.
+    """
 
     if alert_engine is None:
         alert_engine = AlertEngine(cooldown=30)
@@ -226,7 +261,8 @@ def analyze_capture(capture_file, alert_engine=None):
         packet_threshold=1000,
         byte_threshold=5 * 1024 * 1024,
         connection_threshold=10,
-        protocol_thresholds={}
+        protocol_thresholds={},
+        local_ips=local_ips
     )
 
     environment = get_tshark_environment()
@@ -380,6 +416,10 @@ def start_capture():
 
     interface = "wlo1"
 
+    # Capture the interface's assigned IPv4/IPv6 addresses so the anomaly
+    # detector can classify inbound and outbound traffic accurately.
+    local_ips = get_interface_addresses(interface)
+
     project_directory = Path(__file__).resolve().parent
 
     capture_directory = project_directory / "captures"
@@ -445,7 +485,9 @@ def start_capture():
         alert_engine = AlertEngine(cooldown=30)
 
         packets, hierarchy, host_monitor, dns_monitor = analyze_capture(
-            capture_file, alert_engine
+            capture_file,
+            alert_engine,
+            local_ips
         )
 
         # 1. Packet statistics.

@@ -21,7 +21,8 @@ class TrafficAnomalyDetector:
         packet_threshold=1000,
         byte_threshold=5 * 1024 * 1024,
         connection_threshold=10,
-        protocol_thresholds=None
+        protocol_thresholds=None,
+        local_ips=None
     ):
 
         if time_window <= 0:
@@ -38,9 +39,24 @@ class TrafficAnomalyDetector:
             for protocol, threshold in (protocol_thresholds or {}).items()
         }
 
+        # Local interface addresses are needed to identify traffic direction.
+        # If unavailable, direction is reported as UNKNOWN rather than guessed.
+        self.local_ips = {
+            str(address).strip()
+            for address in (local_ips or [])
+            if address
+        }
+
         # Traffic statistics: (source_ip, window_id)
+        # Also retain destination, protocol, and direction breakdowns.
         self.traffic_stats = defaultdict(
-            lambda: {"packets": 0, "bytes": 0}
+            lambda: {
+                "packets": 0,
+                "bytes": 0,
+                "destinations": {},
+                "protocols": {},
+                "directions": {}
+            }
         )
 
         # Connection attempts:
@@ -66,7 +82,13 @@ class TrafficAnomalyDetector:
         """Remove statistics from expired windows."""
 
         self.traffic_stats = defaultdict(
-            lambda: {"packets": 0, "bytes": 0},
+            lambda: {
+                "packets": 0,
+                "bytes": 0,
+                "destinations": {},
+                "protocols": {},
+                "directions": {}
+            },
             {
                 key: value
                 for key, value in self.traffic_stats.items()
@@ -144,6 +166,20 @@ class TrafficAnomalyDetector:
 
         alerts = []
 
+        destination_ip = packet.get("dst_ip")
+        protocol = str(packet.get("protocol") or "UNKNOWN").upper()
+
+        # Determine direction only when a packet endpoint matches a known
+        # local interface address. Do not infer direction from private/public IPs.
+        if source_ip in self.local_ips and destination_ip in self.local_ips:
+            direction = "LOCAL"
+        elif source_ip in self.local_ips:
+            direction = "OUTBOUND"
+        elif destination_ip in self.local_ips:
+            direction = "INBOUND"
+        else:
+            direction = "UNKNOWN"
+
         # -------------------------------------------------
         # 1. Traffic volume monitoring
         # -------------------------------------------------
@@ -154,6 +190,37 @@ class TrafficAnomalyDetector:
 
         stats["packets"] += 1
         stats["bytes"] += packet_length
+
+        if destination_ip:
+            stats["destinations"][destination_ip] = (
+                stats["destinations"].get(destination_ip, 0) + 1
+            )
+
+        stats["protocols"][protocol] = (
+            stats["protocols"].get(protocol, 0) + 1
+        )
+
+        stats["directions"][direction] = (
+            stats["directions"].get(direction, 0) + 1
+        )
+
+        # Prepare a consistent evidence snapshot for volume alerts.
+        volume_details = {
+            "total_bytes": stats["bytes"],
+            "destination_counts": dict(stats["destinations"]),
+            "protocol_counts": dict(stats["protocols"]),
+            "direction_counts": dict(stats["directions"]),
+            "direction": (
+                next(iter(stats["directions"]))
+                if len(stats["directions"]) == 1
+                else "MIXED"
+            )
+        }
+
+        if len(stats["destinations"]) == 1:
+            volume_details["destination_ip"] = next(
+                iter(stats["destinations"])
+            )
 
         # Packet count threshold.
         if (
@@ -172,9 +239,14 @@ class TrafficAnomalyDetector:
                         window_id,
                         stats["packets"],
                         self.packet_threshold,
-                        {"total_bytes": stats["bytes"]}
+                        volume_details
                     )
                 )
+
+                if len(stats["destinations"]) == 1:
+                    alerts[-1]["destination_ip"] = next(
+                        iter(stats["destinations"])
+                    )
 
                 self.alerts_emitted.add(alert_key)
 
@@ -195,9 +267,17 @@ class TrafficAnomalyDetector:
                         window_id,
                         stats["bytes"],
                         self.byte_threshold,
-                        {"total_packets": stats["packets"]}
+                        {
+                            **volume_details,
+                            "total_packets": stats["packets"]
+                        }
                     )
                 )
+
+                if len(stats["destinations"]) == 1:
+                    alerts[-1]["destination_ip"] = next(
+                        iter(stats["destinations"])
+                    )
 
                 self.alerts_emitted.add(alert_key)
 
@@ -258,10 +338,6 @@ class TrafficAnomalyDetector:
         # -------------------------------------------------
         # 3. Configured protocol monitoring
         # -------------------------------------------------
-
-        protocol = str(
-            packet.get("protocol") or "UNKNOWN"
-        ).upper()
 
         protocol_threshold = self.protocol_thresholds.get(protocol)
 
