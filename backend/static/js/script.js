@@ -265,7 +265,7 @@ async function loadDashboard() {
 function configureAutoRefresh() {
   if (refreshTimer) clearInterval(refreshTimer);
   refreshTimer = null;
-  if (autoRefreshEnabled) refreshTimer = setInterval(loadDashboard, 30000);
+  if (autoRefreshEnabled) refreshTimer = setInterval(loadDashboard, 5000);
   $("autoRefreshBtn").textContent = "Auto-refresh: " + (autoRefreshEnabled ? "ON" : "OFF");
 }
 
