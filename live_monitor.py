@@ -22,6 +22,7 @@ from alert_engine import AlertEngine
 from database.db import get_connection, initialize_database
 from dns_monitor import DNSMonitor
 from host_monitor import HostMonitor
+from host_report import generate_host_report
 from port_scan_detector import PortScanDetector
 from traffic_anomaly import TrafficAnomalyDetector
 
@@ -554,6 +555,14 @@ def run_live_monitor(interface):
             writer.finish(status)
         except Exception as error:
             print(f"Could not finalize SQLite session: {error}", file=sys.stderr)
+
+    # Generate the same observed-address Word report as live_capture.py.
+    report_file = PROJECT_DIR / "reports" / f"unique_addresses_{stamp}.docx"
+    try:
+        generate_host_report(host_monitor, report_file, capture_file)
+        print(f"\nHost details report saved: {report_file}")
+    except Exception as error:
+        print(f"\nCould not generate host details report: {error}", file=sys.stderr)
 
     print("\n\n" + "=" * 65)
     print("                 LIVE SESSION SUMMARY")
