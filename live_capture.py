@@ -549,6 +549,14 @@ def start_capture():
                 db_writer
             )
 
+        tshark_return_code = tshark_process.wait()
+        if tshark_return_code != 0:
+            capture_status = "FAILED"
+            print(
+                f"TShark live packet stream exited with status {tshark_return_code}.",
+                flush=True
+            )
+
     except KeyboardInterrupt:
         print("\n\nCtrl+C detected. Stopping live monitoring...", flush=True)
 
