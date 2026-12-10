@@ -54,6 +54,7 @@ def initialize_database():
         _ensure_column(connection, "alerts", "destination_ip", "TEXT")
         _ensure_column(connection, "alerts", "detector", "TEXT")
         _ensure_column(connection, "alerts", "evidence", "TEXT")
+        _ensure_column(connection, "alerts", "capture_id", "INTEGER")
 
         connection.executescript("""
             CREATE TABLE IF NOT EXISTS capture_sessions (
