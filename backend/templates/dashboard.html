@@ -1,117 +1,97 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NetGuard | Network Security Dashboard</title>
-
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#080d18">
+  <title>NetGuard | Security Operations Center</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
-
 <body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#overview" aria-label="NetGuard home">
+        <span class="brand-mark">N</span>
+        <span><strong>NETGUARD</strong><small>NETWORK DEFENSE</small></span>
+      </a>
+      <div class="side-label">WORKSPACE</div>
+      <nav class="side-nav" aria-label="Main navigation">
+        <a class="nav-link active" href="#overview"><span class="nav-icon">◫</span> Overview</a>
+        <a class="nav-link" href="#hosts"><span class="nav-icon">⌘</span> Observed Hosts</a>
+        <a class="nav-link" href="#traffic"><span class="nav-icon">⌁</span> Traffic Analysis</a>
+        <a class="nav-link" href="#events"><span class="nav-icon">≋</span> Events</a>
+        <a class="nav-link" href="#alerts"><span class="nav-icon">⚑</span> Security Alerts</a>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="sidebar-status"><span class="status-dot"></span><span>MONITORING API</span><b id="sidebarApiStatus">CHECKING</b></div>
+        <p>NetGuard · Network Traffic Monitoring and Threat Detection</p>
+      </div>
+    </aside>
 
-    <header class="navbar">
-        <h2>🛡️ NetGuard</h2>
-        <span>Network Security Monitoring</span>
-    </header>
+    <main class="main-area">
+      <header class="topbar">
+        <div class="breadcrumb">NETGUARD <span>/</span> <b>SECURITY OVERVIEW</b></div>
+        <div class="topbar-actions">
+          <span class="connection-pill"><i class="status-dot" id="apiDot"></i><span id="apiStatus">Connecting to API</span></span>
+          <button class="btn btn-quiet" id="autoRefreshBtn" type="button">Auto-refresh: ON</button>
+          <button class="btn btn-primary" id="refreshBtn" type="button"><span aria-hidden="true">↻</span> Refresh</button>
+        </div>
+      </header>
 
-    <main class="container">
+      <section class="page-content" id="overview">
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">NETWORK INTELLIGENCE</p>
+            <h1>Security Overview</h1>
+            <p class="muted">A live view of the network activity recorded by NetGuard.</p>
+          </div>
+          <div class="updated-block"><span class="muted">LAST UPDATED</span><strong id="lastUpdated">Waiting for data…</strong></div>
+        </div>
 
-        <h1>Monitoring Dashboard</h1>
-        <p class="subtitle">Live network monitoring and security overview</p>
+        <div class="notice" id="dataNotice"><span class="notice-icon">i</span><span>Dashboard values are read from the NetGuard SQLite database through the Flask API. They update when new monitoring records are stored.</span></div>
 
-        <!-- Summary Cards -->
-        <section class="cards">
-
-            <div class="card">
-                <h3>Total Packets</h3>
-                <h2 id="totalPackets">0</h2>
-            </div>
-
-            <div class="card">
-                <h3>Observed Hosts</h3>
-                <h2 id="totalHosts">0</h2>
-            </div>
-
-            <div class="card">
-                <h3>Traffic Volume</h3>
-                <h2 id="totalBytes">0</h2>
-            </div>
-
-            <div class="card">
-                <h3>Security Alerts</h3>
-                <h2 id="totalAlerts">0</h2>
-            </div>
-
+        <section class="kpi-grid" aria-label="Network summary">
+          <article class="kpi-card"><div class="kpi-top"><span class="kpi-label">TOTAL PACKETS</span><span class="kpi-symbol cyan">⌁</span></div><strong class="kpi-value" id="totalPackets">—</strong><span class="kpi-foot">Recorded traffic packets</span></article>
+          <article class="kpi-card"><div class="kpi-top"><span class="kpi-label">OBSERVED HOSTS</span><span class="kpi-symbol violet">⌘</span></div><strong class="kpi-value" id="totalHosts">—</strong><span class="kpi-foot">Unique observed IP addresses</span></article>
+          <article class="kpi-card"><div class="kpi-top"><span class="kpi-label">TRAFFIC VOLUME</span><span class="kpi-symbol blue">⇅</span></div><strong class="kpi-value" id="totalBytes">—</strong><span class="kpi-foot">Total recorded bytes</span></article>
+          <article class="kpi-card"><div class="kpi-top"><span class="kpi-label">SECURITY ALERTS</span><span class="kpi-symbol amber">⚑</span></div><strong class="kpi-value" id="totalAlerts">—</strong><span class="kpi-foot">Alerts stored in the database</span></article>
         </section>
 
-        <!-- Charts -->
-        <section class="charts">
-
-            <div class="chart-card">
-                <h3>Traffic Over Time</h3>
-                <canvas id="trafficChart"></canvas>
-            </div>
-
-            <div class="chart-card">
-                <h3>Protocol Distribution</h3>
-                <canvas id="protocolChart"></canvas>
-            </div>
-
+        <section class="chart-grid" id="traffic">
+          <article class="panel chart-panel">
+            <div class="panel-heading"><div><p class="eyebrow">ACTIVITY</p><h2>Traffic Over Time</h2></div><span class="panel-tag">PACKET COUNT</span></div>
+            <div class="chart-wrap"><canvas id="trafficChart" aria-label="Traffic packet count over time"></canvas><p class="chart-empty" id="trafficEmpty" hidden>No traffic summary records available yet.</p></div>
+          </article>
+          <article class="panel chart-panel">
+            <div class="panel-heading"><div><p class="eyebrow">BREAKDOWN</p><h2>Protocol Distribution</h2></div></div>
+            <div class="protocol-wrap"><canvas id="protocolChart" aria-label="Traffic grouped by protocol"></canvas><p class="chart-empty" id="protocolEmpty" hidden>No protocol records available yet.</p></div>
+          </article>
         </section>
 
-        <!-- Hosts Table -->
-        <section class="table-card">
-            <h2>Observed Hosts</h2>
-
-            <div class="table-scroll">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>IP Address</th>
-                            <th>First Seen</th>
-                            <th>Last Seen</th>
-                        </tr>
-                    </thead>
-
-                    <tbody id="hostsTable">
-                        <tr>
-                            <td colspan="3">Loading hosts...</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
+        <section class="panel table-panel" id="hosts">
+          <div class="panel-heading table-heading"><div><p class="eyebrow">NETWORK INVENTORY</p><h2>Observed Hosts</h2><p class="muted small">Addresses observed in captured traffic. This does not identify device owners.</p></div><input class="search-input" id="hostSearch" type="search" placeholder="Search IP address…" aria-label="Search observed hosts"></div>
+          <div class="table-scroll"><table><thead><tr><th>IP ADDRESS</th><th>PACKETS</th><th>FIRST SEEN</th><th>LAST SEEN</th></tr></thead><tbody id="hostsTable"><tr><td colspan="4" class="empty-cell">Loading hosts…</td></tr></tbody></table></div>
+          <div class="table-footer" id="hostsCount">—</div>
         </section>
 
-        <!-- Alerts Table -->
-        <section class="table-card">
-            <h2>Recent Security Alerts</h2>
-
-            <div class="table-scroll">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Alert</th>
-                            <th>Severity</th>
-                            <th>Timestamp</th>
-                        </tr>
-                    </thead>
-
-                    <tbody id="alertsTable">
-                        <tr>
-                            <td colspan="3">Loading alerts...</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
+        <section class="lower-grid">
+          <article class="panel table-panel" id="alerts">
+            <div class="panel-heading table-heading"><div><p class="eyebrow">THREAT MONITOR</p><h2>Security Alerts</h2></div><select class="filter-select" id="severityFilter" aria-label="Filter alerts by severity"><option value="all">All severities</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option><option value="critical">Critical</option></select></div>
+            <div class="table-scroll"><table><thead><tr><th>ALERT</th><th>SEVERITY</th><th>SOURCE</th><th>TIME</th></tr></thead><tbody id="alertsTable"><tr><td colspan="4" class="empty-cell">Loading alerts…</td></tr></tbody></table></div>
+          </article>
+          <article class="panel table-panel" id="events">
+            <div class="panel-heading"><div><p class="eyebrow">NETWORK ACTIVITY</p><h2>Recent Events</h2></div><span class="panel-tag">LATEST 50</span></div>
+            <div class="table-scroll"><table><thead><tr><th>EVENT</th><th>SOURCE → DESTINATION</th><th>TIME</th></tr></thead><tbody id="eventsTable"><tr><td colspan="3" class="empty-cell">Loading events…</td></tr></tbody></table></div>
+          </article>
         </section>
-
+        <footer class="page-footer">NETGUARD <span>·</span> Network Traffic Monitoring and Threat Detection System <span class="footer-right">For authorized network monitoring and educational use.</span></footer>
+      </section>
     </main>
-
-    <script src="{{ url_for('static', filename='js/script.js') }}"></script>
-
+  </div>
+  <script src="{{ url_for('static', filename='js/script.js') }}"></script>
 </body>
 </html>
