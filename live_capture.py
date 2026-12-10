@@ -450,7 +450,7 @@ def start_capture():
         "-i", interface,
         "-l",
         "-T", "fields",
-        "-E", "separator=\\t",
+        "-E", "separator=\t",
         "-E", "quote=d",
         "-e", "frame.time_epoch",
         "-e", "ip.src",
@@ -500,10 +500,10 @@ def start_capture():
         print("=" * 55)
         print("                 NETGUARD LIVE MONITOR")
         print("=" * 55)
-        print(f"\\nInterface : {interface}")
+        print(f"\nInterface : {interface}")
         print(f"Saving to : {capture_file}")
-        print("\\nLive packet analysis and database integration are starting.")
-        print("Press CTRL+C to stop monitoring.\\n", flush=True)
+        print("\nLive packet analysis and database integration are starting.")
+        print("Press CTRL+C to stop monitoring.\n", flush=True)
 
         dumpcap_process = subprocess.Popen(dumpcap_command)
 
@@ -533,7 +533,7 @@ def start_capture():
             env=get_tshark_environment()
         )
 
-        reader = csv.reader(tshark_process.stdout, delimiter="\\t")
+        reader = csv.reader(tshark_process.stdout, delimiter="\t")
 
         for row in reader:
             if len(row) != 19:
@@ -550,15 +550,15 @@ def start_capture():
             )
 
     except KeyboardInterrupt:
-        print("\\n\\nCtrl+C detected. Stopping live monitoring...", flush=True)
+        print("\n\nCtrl+C detected. Stopping live monitoring...", flush=True)
 
     except FileNotFoundError as error:
         capture_status = "FAILED"
-        print(f"\\nRequired program not found: {error}")
+        print(f"\nRequired program not found: {error}")
 
     except Exception as error:
         capture_status = "FAILED"
-        print(f"\\nLive monitoring error: {error}")
+        print(f"\nLive monitoring error: {error}")
 
     finally:
         # Stop TShark first so no more packets are written to SQLite.
@@ -581,13 +581,13 @@ def start_capture():
             except Exception as error:
                 print(f"Could not finalize database session: {error}")
 
-        print("\\nCapture stopped.")
+        print("\nCapture stopped.")
 
     if not capture_file.exists() or capture_file.stat().st_size == 0:
-        print("\\nNo valid capture file was created.")
+        print("\nNo valid capture file was created.")
         return
 
-    print("\\nOriginal PCAPNG saved successfully:")
+    print("\nOriginal PCAPNG saved successfully:")
     print(capture_file)
     print(f"File size: {capture_file.stat().st_size} bytes")
 
@@ -614,7 +614,7 @@ def start_capture():
             capture_file
         )
 
-        print("\\nHOST DETAILS REPORT")
+        print("\nHOST DETAILS REPORT")
         print(f"Saved Word report : {report_file}")
 
         display_host_summary(final_host_monitor)
@@ -623,7 +623,7 @@ def start_capture():
 
         alert_summary = alert_engine.get_summary()
 
-        print("\\n" + "=" * 65)
+        print("\n" + "=" * 65)
         print("                 CENTRAL ALERT SUMMARY")
         print("=" * 65)
         print(f"Total Alerts Processed : {alert_summary['total_alerts']}")
@@ -632,10 +632,10 @@ def start_capture():
         print("=" * 65)
 
     except Exception as error:
-        print(f"\\nAnalysis error: {error}")
+        print(f"\nAnalysis error: {error}")
         print("Your original PCAPNG file is still saved safely.")
 
-    print("\\nNetGuard session completed.")
+    print("\nNetGuard session completed.")
 
 
 if __name__ == "__main__":
