@@ -1,0 +1,55 @@
+/* NetGuard desktop-style alert notifications */
+.ng-enable-button { border-color: #31506a; }
+.ng-enable-button.ng-enabled { border-color: #267c62; color: #9ce8c9; background: #102c28; }
+.ng-notification-stack {
+  position: fixed; z-index: 10000; top: 88px; right: 22px;
+  width: min(430px, calc(100vw - 28px)); display: grid; gap: 12px; pointer-events: none;
+}
+.ng-alert-card {
+  pointer-events: auto; overflow: hidden; padding: 16px; border: 1px solid #33465d;
+  border-left: 4px solid #8293a8; border-radius: 12px; color: #e8eef8;
+  background: #101a2b; box-shadow: 0 18px 55px #0009; animation: ng-alert-enter .22s ease-out;
+}
+.ng-alert-high {
+  border-color: #8f2939; border-left-color: #ff334f;
+  background: linear-gradient(145deg, #35121b, #171a29 75%);
+  box-shadow: 0 18px 55px #000b, 0 0 28px #ff334f30;
+}
+.ng-alert-medium {
+  border-color: #75551f; border-left-color: #f5b84b;
+  background: linear-gradient(145deg, #302513, #151c2a 75%);
+}
+.ng-alert-low { border-left-color: #38c9e8; }
+.ng-alert-card-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.ng-alert-card-heading { display: grid; gap: 5px; }
+.ng-alert-severity-label { color: #ff7a8d; font-size: 9px; font-weight: 800; letter-spacing: 1.5px; }
+.ng-alert-medium .ng-alert-severity-label { color: #ffd078; }
+.ng-alert-title { font: 700 15px/1.3 "Space Grotesk", sans-serif; }
+.ng-alert-close {
+  flex: 0 0 auto; padding: 3px 7px; border: 1px solid #ffffff25; border-radius: 6px;
+  color: #cbd6e6; background: #ffffff0b; cursor: pointer;
+}
+.ng-alert-description { margin: 12px 0; color: #c2cede; font-size: 12px; line-height: 1.5; }
+.ng-alert-addresses {
+  display: grid; gap: 6px; padding: 10px; border: 1px solid #ffffff16;
+  border-radius: 8px; background: #050a1380;
+}
+.ng-alert-address-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 8px; align-items: start; }
+.ng-alert-label { color: #8fa0b7; font-size: 10px; }
+.ng-alert-value { overflow-wrap: anywhere; color: #e5edf8; font-size: 10px; }
+.ng-alert-meta { margin-top: 10px; color: #91a1b8; font-size: 9px; line-height: 1.5; }
+.ng-alert-acknowledge {
+  width: 100%; min-height: 36px; margin-top: 12px; border: 1px solid #b83a4d;
+  border-radius: 7px; color: #fff; background: #8d2436; font-size: 11px; font-weight: 700; cursor: pointer;
+}
+.ng-alert-acknowledge:hover { background: #a92b41; }
+.ng-alert-leaving { opacity: 0; transform: translateX(18px); transition: opacity .22s, transform .22s; }
+@keyframes ng-alert-enter {
+  from { opacity: 0; transform: translateY(-8px) translateX(12px); }
+  to { opacity: 1; transform: translateY(0) translateX(0); }
+}
+@media (max-width: 640px) {
+  .ng-notification-stack { top: 12px; right: 12px; width: calc(100vw - 24px); }
+  .ng-alert-card { padding: 13px; }
+  .ng-alert-address-row { grid-template-columns: 92px minmax(0, 1fr); }
+}
