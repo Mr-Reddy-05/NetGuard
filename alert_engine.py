@@ -123,7 +123,7 @@ class AlertEngine:
             evidence.get("protocol"),
         )
 
-    def process_alert(self, detector, alert):
+    def process_alert(self, detector, alert, packet=None):
 
         if not isinstance(alert, dict):
             return None
@@ -190,24 +190,30 @@ class AlertEngine:
         self.last_alert_time[fingerprint] = timestamp
         self.alert_count += 1
 
+        packet = packet if isinstance(packet, dict) else {}
+        source_mac = packet.get("eth_src") or alert.get("source_mac")
+        destination_mac = packet.get("eth_dst") or alert.get("destination_mac")
+
         return {
             "alert_type": alert_type,
             "severity": severity,
             "source_ip": source_ip,
             "destination_ip": destination_ip,
+            "source_mac": source_mac,
+            "destination_mac": destination_mac,
             "timestamp": timestamp,
             "detector": detector,
             "description": description,
             "evidence": evidence
         }
 
-    def process_alerts(self, detector, alerts):
+    def process_alerts(self, detector, alerts, packet=None):
 
         normalized_alerts = []
 
         for alert in alerts:
 
-            normalized = self.process_alert(detector, alert)
+            normalized = self.process_alert(detector, alert, packet=packet)
 
             if normalized is not None:
                 normalized_alerts.append(normalized)

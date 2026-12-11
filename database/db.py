@@ -52,6 +52,8 @@ def initialize_database(quiet=False):
         _ensure_column(connection, "traffic_summaries", "capture_id", "INTEGER")
         _ensure_column(connection, "events", "capture_id", "INTEGER")
         _ensure_column(connection, "alerts", "destination_ip", "TEXT")
+        _ensure_column(connection, "alerts", "source_mac", "TEXT")
+        _ensure_column(connection, "alerts", "destination_mac", "TEXT")
         _ensure_column(connection, "alerts", "detector", "TEXT")
         _ensure_column(connection, "alerts", "evidence", "TEXT")
         _ensure_column(connection, "alerts", "capture_id", "INTEGER")
