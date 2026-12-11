@@ -18,6 +18,7 @@ class DNSMonitor:
 
         # Track DNS queries by source IP and domain.
         self.query_history = defaultdict(deque)
+        self.query_destination_history = defaultdict(deque)
 
         # Prevent repeated frequency alerts.
         self.last_frequency_alert = {}
@@ -52,6 +53,8 @@ class DNSMonitor:
         domain = packet.get("dns_query_name")
         response_flag = packet.get("dns_is_response")
         src_ip = packet.get("src_ip")
+        dst_ip = packet.get("dst_ip")
+        dst_ip = str(dst_ip).strip() if dst_ip else None
         timestamp = packet.get("timestamp")
 
         # Ignore packets without DNS query information.
@@ -80,6 +83,7 @@ class DNSMonitor:
         # Track queries for this source IP and domain.
         key = (src_ip, domain)
         history = self.query_history[key]
+        dst_history = self.query_destination_history[key]
 
         # Remove queries outside the configured time window.
         while (
@@ -88,8 +92,22 @@ class DNSMonitor:
         ):
             history.popleft()
 
+        while (
+            dst_history
+            and dst_history[0][0] <= timestamp - self.time_window
+        ):
+            dst_history.popleft()
+
         # Record the current DNS query.
         history.append(timestamp)
+        dst_history.append((timestamp, dst_ip))
+
+        unique_dst_ips = sorted({
+            target_ip for _, target_ip in dst_history if target_ip
+        })
+        frequency_destination_ip = (
+            unique_dst_ips[0] if len(unique_dst_ips) == 1 else None
+        )
 
         # Check query frequency.
         if len(history) >= self.frequency_threshold:
@@ -104,9 +122,10 @@ class DNSMonitor:
                 self.last_frequency_alert[key] = timestamp
                 self.frequency_alert_count += 1
 
-                alerts.append({
+                freq_alert = {
                     "rule_name": "DNS_HIGH_QUERY_FREQUENCY",
                     "source_ip": src_ip,
+                    "destination_ip": frequency_destination_ip,
                     "domain": domain,
                     "query_count": len(history),
                     "time_window": self.time_window,
@@ -117,7 +136,10 @@ class DNSMonitor:
                         "The source IP generated an unusually high "
                         "number of DNS queries for the same domain."
                     )
-                })
+                }
+                if len(unique_dst_ips) > 1:
+                    freq_alert["destination_ips"] = unique_dst_ips
+                alerts.append(freq_alert)
 
         # Check for unusually long domain names.
         if len(domain) > self.long_name_threshold:
@@ -135,6 +157,7 @@ class DNSMonitor:
                 alerts.append({
                     "rule_name": "DNS_LONG_QUERY_NAME",
                     "source_ip": src_ip,
+                    "destination_ip": dst_ip,
                     "domain": domain,
                     "domain_length": len(domain),
                     "threshold": self.long_name_threshold,

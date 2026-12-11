@@ -158,10 +158,10 @@
               <div class="table-scroll">
                 <table>
                   <thead>
-                    <tr><th>ID</th><th>ALERT TYPE</th><th>SEVERITY</th><th>DETECTOR</th><th>SOURCE IP</th><th>TIME</th></tr>
+                    <tr><th>ID</th><th>ALERT TYPE</th><th>SEVERITY</th><th>DETECTOR</th><th>SOURCE IP</th><th>DESTINATION IP</th><th>TIME</th></tr>
                   </thead>
                   <tbody id="ovAlertsTable">
-                    <tr><td colspan="6" class="empty-cell">Loading alerts…</td></tr>
+                    <tr><td colspan="7" class="empty-cell">Loading alerts…</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -174,10 +174,10 @@
               <div class="table-scroll">
                 <table>
                   <thead>
-                    <tr><th>ID</th><th>EVENT TYPE</th><th>SOURCE → DESTINATION</th><th>TIME</th></tr>
+                    <tr><th>ID</th><th>EVENT TYPE</th><th>SOURCE IP</th><th>DESTINATION IP</th><th>TIME</th></tr>
                   </thead>
                   <tbody id="ovEventsTable">
-                    <tr><td colspan="4" class="empty-cell">Loading events…</td></tr>
+                    <tr><td colspan="5" class="empty-cell">Loading events…</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -380,7 +380,7 @@
 
           <section class="panel table-panel">
             <div class="toolbar">
-              <input class="search-input" id="alertSourceSearch" type="search" placeholder="Search source IP…" aria-label="Search alerts by source IP">
+              <input class="search-input" id="alertSourceSearch" type="search" placeholder="Search source or destination IP…" aria-label="Search alerts by source or destination IP">
               <select class="filter-select" id="alertSeverityFilter" aria-label="Filter alerts by severity">
                 <option value="all">All severities</option>
                 <option value="critical">Critical</option>

@@ -175,6 +175,7 @@ tbody tr:hover td { background: #142235; }
 .event-badge { color: #8adfff; background: #112d40; }
 
 .ip-text { color: #73cce4; font-family: monospace; }
+.ip-na { color: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: .4px; }
 .mac-list { font-family: monospace; font-size: 11px; color: #9ec5d6; }
 
 .evidence-row td { background: #0a121e !important; padding: 14px 16px; white-space: normal; }

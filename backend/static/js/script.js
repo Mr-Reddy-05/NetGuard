@@ -72,6 +72,19 @@ function formatTime(value) {
   return date.toLocaleString();
 }
 
+function createIpCell(value) {
+  const td = document.createElement("td");
+  const normalized = value === null || value === undefined ? "" : String(value).trim();
+  if (normalized) {
+    td.className = "ip-text";
+    td.textContent = normalized;
+  } else {
+    td.className = "ip-na";
+    td.textContent = "N/A";
+  }
+  return td;
+}
+
 function formatDuration(seconds) {
   if (seconds === null || seconds === undefined || Number.isNaN(Number(seconds))) return "—";
   const total = Math.max(0, Number(seconds));
@@ -458,7 +471,7 @@ function renderOverview() {
   ovAlertsBody.replaceChildren();
   const recentAlerts = state.alerts.slice(0, 6);
   if (!recentAlerts.length) {
-    showTableMessage("ovAlertsTable", 6, "No security alerts recorded for this scope.");
+    showTableMessage("ovAlertsTable", 7, "No security alerts recorded for this scope.");
   } else {
     recentAlerts.forEach((alert) => {
       const tr = document.createElement("tr");
@@ -473,12 +486,11 @@ function renderOverview() {
       sevTd.appendChild(sevBadge);
       const detTd = document.createElement("td");
       detTd.textContent = alert.detector || "Unspecified";
-      const srcTd = document.createElement("td");
-      srcTd.className = "ip-text";
-      srcTd.textContent = alert.source_ip || "—";
+      const srcTd = createIpCell(alert.source_ip);
+      const dstTd = createIpCell(alert.destination_ip);
       const timeTd = document.createElement("td");
       timeTd.textContent = formatTime(alert.timestamp);
-      tr.append(idTd, typeTd, sevTd, detTd, srcTd, timeTd);
+      tr.append(idTd, typeTd, sevTd, detTd, srcTd, dstTd, timeTd);
       ovAlertsBody.appendChild(tr);
     });
   }
@@ -488,7 +500,7 @@ function renderOverview() {
   ovEventsBody.replaceChildren();
   const recentEvents = state.events.slice(0, 6);
   if (!recentEvents.length) {
-    showTableMessage("ovEventsTable", 4, "No monitoring events recorded for this scope.");
+    showTableMessage("ovEventsTable", 5, "No monitoring events recorded for this scope.");
   } else {
     recentEvents.forEach((ev) => {
       const tr = document.createElement("tr");
@@ -499,12 +511,11 @@ function renderOverview() {
       badge.className = "event-badge";
       badge.textContent = ev.event_type || "EVENT";
       typeTd.appendChild(badge);
-      const epTd = document.createElement("td");
-      epTd.className = "ip-text";
-      epTd.textContent = `${ev.source_ip || "—"} → ${ev.destination_ip || "—"}`;
+      const srcTd = createIpCell(ev.source_ip);
+      const dstTd = createIpCell(ev.destination_ip);
       const timeTd = document.createElement("td");
       timeTd.textContent = formatTime(ev.timestamp);
-      tr.append(idTd, typeTd, epTd, timeTd);
+      tr.append(idTd, typeTd, srcTd, dstTd, timeTd);
       ovEventsBody.appendChild(tr);
     });
   }
@@ -773,13 +784,17 @@ function renderAlerts() {
   typeSelect.replaceChildren(...typeOpts);
   typeSelect.value = state.knownAlertTypes.has(prevType) ? prevType : "all";
 
-  const srcQuery = $("alertSourceSearch").value.trim().toLowerCase();
+  const ipQuery = $("alertSourceSearch").value.trim().toLowerCase();
   const sevFilter = $("alertSeverityFilter").value.toLowerCase();
   const typeFilter = typeSelect.value.toLowerCase();
   const detFilter = $("alertDetectorFilter").value.toLowerCase();
 
   const filtered = state.alerts.filter((alert) => {
-    if (srcQuery && !String(alert.source_ip || "").toLowerCase().includes(srcQuery)) return false;
+    if (ipQuery) {
+      const srcMatch = String(alert.source_ip || "").toLowerCase().includes(ipQuery);
+      const dstMatch = String(alert.destination_ip || "").toLowerCase().includes(ipQuery);
+      if (!srcMatch && !dstMatch) return false;
+    }
     if (sevFilter !== "all" && String(alert.severity || "").toLowerCase() !== sevFilter) return false;
     if (typeFilter !== "all" && String(alert.alert_type || "").toLowerCase() !== typeFilter) return false;
     if (detFilter !== "all") {
@@ -823,13 +838,9 @@ function renderAlerts() {
     const detTd = document.createElement("td");
     detTd.textContent = alert.detector || "Legacy / Unspecified";
 
-    const srcTd = document.createElement("td");
-    srcTd.className = "ip-text";
-    srcTd.textContent = alert.source_ip || "—";
+    const srcTd = createIpCell(alert.source_ip);
 
-    const dstTd = document.createElement("td");
-    dstTd.className = "ip-text";
-    dstTd.textContent = alert.destination_ip || "—";
+    const dstTd = createIpCell(alert.destination_ip);
 
     const timeTd = document.createElement("td");
     timeTd.textContent = formatTime(alert.timestamp);
@@ -912,13 +923,9 @@ function renderEvents() {
     badge.textContent = ev.event_type || "EVENT";
     typeTd.appendChild(badge);
 
-    const srcTd = document.createElement("td");
-    srcTd.className = "ip-text";
-    srcTd.textContent = ev.source_ip || "—";
+    const srcTd = createIpCell(ev.source_ip);
 
-    const dstTd = document.createElement("td");
-    dstTd.className = "ip-text";
-    dstTd.textContent = ev.destination_ip || "—";
+    const dstTd = createIpCell(ev.destination_ip);
 
     const descTd = document.createElement("td");
     descTd.className = "cell-wrap";
@@ -1125,7 +1132,110 @@ async function inspectCaptureSession(captureId) {
     table.append(thead, tbody);
     tableWrap.appendChild(table);
 
-    body.replaceChildren(grid, protoHeading, tableWrap);
+    // Session Alerts table (with Source IP and Destination IP)
+    const alertsHeading = document.createElement("h3");
+    alertsHeading.textContent = "Session Security Alerts";
+    alertsHeading.style.margin = "8px 0 0";
+    alertsHeading.style.fontSize = "13px";
+
+    const alertsWrap = document.createElement("div");
+    alertsWrap.className = "table-scroll";
+    const alertsTable = document.createElement("table");
+    const alertsThead = document.createElement("thead");
+    const alertsHeadRow = document.createElement("tr");
+    ["ID", "ALERT TYPE", "SEVERITY", "DETECTOR", "SOURCE IP", "DESTINATION IP", "TIMESTAMP"].forEach((h) => {
+      const th = document.createElement("th");
+      th.textContent = h;
+      alertsHeadRow.appendChild(th);
+    });
+    alertsThead.appendChild(alertsHeadRow);
+    const alertsTbody = document.createElement("tbody");
+
+    if (!s.alerts || !s.alerts.length) {
+      const emptyTr = document.createElement("tr");
+      const emptyTd = document.createElement("td");
+      emptyTd.colSpan = 7;
+      emptyTd.className = "empty-cell";
+      emptyTd.textContent = "No security alerts recorded for this session.";
+      emptyTr.appendChild(emptyTd);
+      alertsTbody.appendChild(emptyTr);
+    } else {
+      s.alerts.forEach((a) => {
+        const tr = document.createElement("tr");
+        const idTd = document.createElement("td");
+        idTd.textContent = `#${a.id}`;
+        const typeTd = document.createElement("td");
+        typeTd.textContent = a.alert_type || "UNKNOWN_ALERT";
+        const sevTd = document.createElement("td");
+        const sevBadge = document.createElement("span");
+        sevBadge.className = `severity ${severityClassFor(a.severity)}`;
+        sevBadge.textContent = a.severity || "UNKNOWN";
+        sevTd.appendChild(sevBadge);
+        const detTd = document.createElement("td");
+        detTd.textContent = a.detector || "Legacy / Unspecified";
+        const srcTd = createIpCell(a.source_ip);
+        const dstTd = createIpCell(a.destination_ip);
+        const timeTd = document.createElement("td");
+        timeTd.textContent = formatTime(a.timestamp);
+        tr.append(idTd, typeTd, sevTd, detTd, srcTd, dstTd, timeTd);
+        alertsTbody.appendChild(tr);
+      });
+    }
+    alertsTable.append(alertsThead, alertsTbody);
+    alertsWrap.appendChild(alertsTable);
+
+    // Recent Session Events table (with Source IP and Destination IP)
+    const eventsHeading = document.createElement("h3");
+    eventsHeading.textContent = "Recent Session Events";
+    eventsHeading.style.margin = "8px 0 0";
+    eventsHeading.style.fontSize = "13px";
+
+    const eventsWrap = document.createElement("div");
+    eventsWrap.className = "table-scroll";
+    const eventsTable = document.createElement("table");
+    const eventsThead = document.createElement("thead");
+    const eventsHeadRow = document.createElement("tr");
+    ["EVENT ID", "EVENT TYPE", "SOURCE IP", "DESTINATION IP", "DESCRIPTION", "TIMESTAMP"].forEach((h) => {
+      const th = document.createElement("th");
+      th.textContent = h;
+      eventsHeadRow.appendChild(th);
+    });
+    eventsThead.appendChild(eventsHeadRow);
+    const eventsTbody = document.createElement("tbody");
+
+    if (!s.events || !s.events.length) {
+      const emptyTr = document.createElement("tr");
+      const emptyTd = document.createElement("td");
+      emptyTd.colSpan = 6;
+      emptyTd.className = "empty-cell";
+      emptyTd.textContent = "No events recorded for this session.";
+      emptyTr.appendChild(emptyTd);
+      eventsTbody.appendChild(emptyTr);
+    } else {
+      s.events.slice(0, 15).forEach((ev) => {
+        const tr = document.createElement("tr");
+        const idTd = document.createElement("td");
+        idTd.textContent = `#${ev.id}`;
+        const typeTd = document.createElement("td");
+        const badge = document.createElement("span");
+        badge.className = "event-badge";
+        badge.textContent = ev.event_type || "EVENT";
+        typeTd.appendChild(badge);
+        const srcTd = createIpCell(ev.source_ip);
+        const dstTd = createIpCell(ev.destination_ip);
+        const descTd = document.createElement("td");
+        descTd.className = "cell-wrap";
+        descTd.textContent = ev.description || "—";
+        const timeTd = document.createElement("td");
+        timeTd.textContent = formatTime(ev.timestamp);
+        tr.append(idTd, typeTd, srcTd, dstTd, descTd, timeTd);
+        eventsTbody.appendChild(tr);
+      });
+    }
+    eventsTable.append(eventsThead, eventsTbody);
+    eventsWrap.appendChild(eventsTable);
+
+    body.replaceChildren(grid, protoHeading, tableWrap, alertsHeading, alertsWrap, eventsHeading, eventsWrap);
   } catch (err) {
     body.textContent = `Could not load session #${captureId}: ${err.message}`;
   }

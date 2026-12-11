@@ -3,9 +3,12 @@ import sqlite3
 from pathlib import Path
 
 import database.db as db_module
+from alert_engine import AlertEngine
 from backend import app as backend_app
 from database.live_writer import LiveDatabaseWriter
+from dns_monitor import DNSMonitor
 from host_monitor import HostMonitor
+from port_scan_detector import PortScanDetector
 
 
 def _use_temp_db(monkeypatch, tmp_path):
@@ -149,3 +152,101 @@ def test_api_filtering_and_validation(monkeypatch, tmp_path):
     assert client.get("/api/summary?capture_id=abc").status_code == 400
     assert client.get("/api/summary?capture_id=9999").status_code == 404
     assert client.get("/api/captures/9999").status_code == 404
+
+
+def test_destination_ip_pipeline_ipv4_ipv6_and_none(monkeypatch, tmp_path):
+    _use_temp_db(monkeypatch, tmp_path)
+    hm = HostMonitor()
+    writer = LiveDatabaseWriter("wlo1", tmp_path / "dst.pcapng", flush_every=1)
+    engine = AlertEngine(cooldown=0)
+    dns = DNSMonitor(time_window=60, frequency_threshold=2, long_name_threshold=30, alert_cooldown=0)
+    scanner = PortScanDetector(time_window=10, threshold=2)
+
+    # 1. IPv4 DNS query with destination_ip -> should preserve 8.8.8.8
+    for i in range(2):
+        pkt = {
+            "timestamp": 1700000300.0 + i,
+            "src_ip": "192.168.1.50",
+            "dst_ip": "8.8.8.8",
+            "protocol": "DNS",
+            "length": 90,
+            "dns_query_name": "telemetry.example.org",
+            "dns_is_response": "0",
+        }
+        hm.process_packet(pkt)
+        writer.record_packet(pkt, hm)
+        for alert in dns.process_packet(pkt):
+            norm = engine.process_alert("DNSMonitor", alert)
+            if norm:
+                writer.save_alert(norm)
+
+    # 2. IPv6 long DNS query with destination_ip -> should preserve IPv6 resolver address
+    ipv6_pkt = {
+        "timestamp": 1700000310.0,
+        "src_ip": "fe80::1",
+        "dst_ip": "2001:4860:4860::8888",
+        "protocol": "DNS",
+        "length": 140,
+        "dns_query_name": "a-very-long-subdomain-name.example.net",
+        "dns_is_response": "False",
+    }
+    hm.process_packet(ipv6_pkt)
+    writer.record_packet(ipv6_pkt, hm)
+    for alert in dns.process_packet(ipv6_pkt):
+        norm = engine.process_alert("DNSMonitor", alert)
+        if norm:
+            writer.save_alert(norm)
+
+    # 3. Port scan with IPv4 destination_ip
+    for port in (22, 80):
+        scan_pkt = {
+            "timestamp": 1700000320.0,
+            "src_ip": "10.0.0.10",
+            "dst_ip": "10.0.0.20",
+            "protocol": "TCP",
+            "tcp_dst": str(port),
+            "tcp_syn": "1",
+            "tcp_ack": "0",
+            "length": 60,
+        }
+        hm.process_packet(scan_pkt)
+        writer.record_packet(scan_pkt, hm)
+        scan_alert = scanner.process_packet(scan_pkt)
+        if scan_alert:
+            norm = engine.process_alert("PortScanDetector", scan_alert)
+            if norm:
+                writer.save_alert(norm)
+
+    writer.finish(hm, status="COMPLETED")
+
+    client = backend_app.app.test_client()
+
+    alerts_payload = client.get(f"/api/alerts?capture_id={writer.capture_id}").get_json()
+    assert alerts_payload["count"] == 3
+    by_type = {a["alert_type"]: a for a in alerts_payload["data"]}
+    assert by_type["DNS_HIGH_QUERY_FREQUENCY"]["source_ip"] == "192.168.1.50"
+    assert by_type["DNS_HIGH_QUERY_FREQUENCY"]["destination_ip"] == "8.8.8.8"
+    assert by_type["DNS_LONG_QUERY_NAME"]["source_ip"] == "fe80::1"
+    assert by_type["DNS_LONG_QUERY_NAME"]["destination_ip"] == "2001:4860:4860::8888"
+    assert by_type["POSSIBLE_PORT_SCAN"]["source_ip"] == "10.0.0.10"
+    assert by_type["POSSIBLE_PORT_SCAN"]["destination_ip"] == "10.0.0.20"
+
+    # Destination IP filter on /api/alerts
+    filtered_alerts = client.get("/api/alerts?destination_ip=2001:4860").get_json()
+    assert filtered_alerts["count"] == 1
+    assert filtered_alerts["data"][0]["alert_type"] == "DNS_LONG_QUERY_NAME"
+
+    # Events keep destination_ip for alerts, and None (never source_ip) for HOST_OBSERVED
+    events_payload = client.get(f"/api/events?capture_id={writer.capture_id}&limit=50").get_json()
+    host_events = [e for e in events_payload["data"] if e["event_type"] == "HOST_OBSERVED"]
+    assert len(host_events) >= 1
+    assert all(e["destination_ip"] is None for e in host_events)
+    scan_events = [e for e in events_payload["data"] if e["event_type"] == "POSSIBLE_PORT_SCAN"]
+    assert len(scan_events) == 1
+    assert scan_events[0]["source_ip"] == "10.0.0.10"
+    assert scan_events[0]["destination_ip"] == "10.0.0.20"
+
+    # Capture detail includes both alerts and events
+    cap_detail = client.get(f"/api/captures/{writer.capture_id}").get_json()["data"]
+    assert len(cap_detail["alerts"]) == 3
+    assert len(cap_detail["events"]) >= 4

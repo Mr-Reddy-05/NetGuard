@@ -364,6 +364,7 @@ def get_alerts():
     alert_type = (request.args.get("alert_type") or "").strip()
     detector = (request.args.get("detector") or "").strip()
     source_ip = (request.args.get("source_ip") or "").strip()
+    destination_ip = (request.args.get("destination_ip") or "").strip()
 
     clauses = []
     params = []
@@ -390,6 +391,10 @@ def get_alerts():
     if source_ip:
         clauses.append("COALESCE(source_ip, '') LIKE ?")
         params.append(f"%{source_ip}%")
+
+    if destination_ip:
+        clauses.append("COALESCE(destination_ip, '') LIKE ?")
+        params.append(f"%{destination_ip}%")
 
     where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     alerts = fetch_records(
@@ -551,9 +556,19 @@ def get_capture_detail(capture_id):
         """,
         (capture_id,),
     )
+    events = fetch_records(
+        """
+        SELECT * FROM events
+        WHERE capture_id = ?
+        ORDER BY timestamp DESC, id DESC
+        LIMIT 50
+        """,
+        (capture_id,),
+    )
 
     session["protocols"] = protocols
     session["alerts"] = alerts
+    session["events"] = events
 
     return jsonify({
         "success": True,
