@@ -3,7 +3,7 @@
   const POLL_INTERVAL_MS = 2000;
   const HIGH_SOUND_URL = "/static/audio/high-alert.mp3";
   const MEDIUM_SOUND_URL = "/static/audio/medium-alert.mp3";
-  let lastSeenId = 0, pollTimer = null, polling = false, soundReady = false;
+  let lastSeenId = 0, pollTimer = null, polling = false, soundReady = false, baselineReady = false;
   let highAudio, mediumAudio, lastScope = null;
   const displayedIds = new Set();
   const byId = (id) => document.getElementById(id);
@@ -111,6 +111,7 @@
     const rows = await fetchAlerts(apiUrl(null));
     lastSeenId = rows.reduce((max, alert) => Math.max(max, Number(alert.id) || 0), 0);
     lastScope = currentScope();
+    baselineReady = true;
   }
   function alertSeverity(alert) {
     return String(alert.severity || "LOW").trim().toUpperCase();
@@ -230,7 +231,7 @@
     if (polling) return;
     polling = true;
     try {
-      if (lastScope !== currentScope()) { await establishBaseline(); return; }
+      if (!baselineReady || lastScope !== currentScope()) { await establishBaseline(); return; }
       const alerts = await fetchAlerts(apiUrl(lastSeenId));
       for (const alert of alerts) {
         const id = Number(alert.id) || 0;
