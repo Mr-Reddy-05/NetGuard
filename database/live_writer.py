@@ -266,9 +266,10 @@ class LiveDatabaseWriter:
             """
             INSERT INTO alerts (
                 alert_type, severity, source_ip, description, timestamp,
-                destination_ip, detector, evidence, capture_id
+                destination_ip, source_mac, destination_mac,
+                detector, evidence, capture_id
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 alert.get("alert_type", "UNKNOWN_ALERT"),
@@ -277,6 +278,8 @@ class LiveDatabaseWriter:
                 alert.get("description", "Unusual network activity detected."),
                 timestamp,
                 alert.get("destination_ip"),
+                alert.get("source_mac"),
+                alert.get("destination_mac"),
                 alert.get("detector"),
                 json.dumps(evidence, default=str),
                 self.capture_id,

@@ -365,6 +365,15 @@ def get_alerts():
     detector = (request.args.get("detector") or "").strip()
     source_ip = (request.args.get("source_ip") or "").strip()
     destination_ip = (request.args.get("destination_ip") or "").strip()
+    since_id_raw = request.args.get("since_id")
+    since_id = None
+    if since_id_raw is not None:
+        try:
+            since_id = int(since_id_raw)
+            if since_id < 0:
+                raise ValueError()
+        except ValueError:
+            return jsonify({"success": False, "error": "since_id must be zero or greater."}), 400
 
     clauses = []
     params = []
@@ -396,12 +405,18 @@ def get_alerts():
         clauses.append("COALESCE(destination_ip, '') LIKE ?")
         params.append(f"%{destination_ip}%")
 
+    if since_id is not None:
+        clauses.append("id > ?")
+        params.append(since_id)
+
     where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    order_sql = "ASC" if since_id is not None else "DESC"
     alerts = fetch_records(
         f"""
         SELECT * FROM alerts
         {where_sql}
-        ORDER BY timestamp DESC, id DESC
+        ORDER BY id {order_sql}
+        LIMIT 100
         """,
         tuple(params),
     )
