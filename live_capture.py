@@ -96,7 +96,7 @@ def process_packet(
     if port_scan_alert:
         if alert_engine is not None:
             normalized = alert_engine.process_alert(
-                "PortScanDetector", port_scan_alert
+                "PortScanDetector", port_scan_alert, packet=packet
             )
             if normalized is not None:
                 alert_engine.display_alert(normalized)
@@ -114,7 +114,7 @@ def process_packet(
         for dns_alert in dns_alerts:
             if alert_engine is not None:
                 normalized = alert_engine.process_alert(
-                    "DNSMonitor", dns_alert
+                    "DNSMonitor", dns_alert, packet=packet
                 )
                 if normalized is not None:
                     alert_engine.display_alert(normalized)
@@ -131,7 +131,7 @@ def process_packet(
         for anomaly_alert in anomaly_alerts:
             if alert_engine is not None:
                 normalized = alert_engine.process_alert(
-                    "TrafficAnomalyDetector", anomaly_alert
+                    "TrafficAnomalyDetector", anomaly_alert, packet=packet
                 )
                 if normalized is not None:
                     alert_engine.display_alert(normalized)
