@@ -40,6 +40,8 @@ class LiveDatabaseWriter:
         self.total_bytes = 0
         self.pending_traffic = {}
         self.host_snapshots = {}
+        self.seen_flows = set()
+        self.pending_flows = []
         self.last_flush_at = time.monotonic()
 
         started_at = _utc_iso()
@@ -69,6 +71,19 @@ class LiveDatabaseWriter:
         )
         current["packet_count"] += 1
         current["total_bytes"] += packet_length
+
+        src_ip = str(packet.get("src_ip") or packet.get("arp_src_ip") or "").strip()
+        dst_ip = str(packet.get("dst_ip") or packet.get("arp_dst_ip") or "").strip()
+        if src_ip and dst_ip:
+            flow_key = (src_ip, dst_ip)
+            if flow_key not in self.seen_flows:
+                self.seen_flows.add(flow_key)
+                self.pending_flows.append((
+                    src_ip,
+                    dst_ip,
+                    protocol,
+                    _utc_iso(packet.get("timestamp")),
+                ))
 
         now = time.monotonic()
         if (
@@ -210,6 +225,27 @@ class LiveDatabaseWriter:
             )
 
         self.pending_traffic.clear()
+
+        for src_ip, dst_ip, flow_protocol, flow_ts in self.pending_flows:
+            self.connection.execute(
+                """
+                INSERT INTO events (
+                    event_type, source_ip, destination_ip,
+                    description, timestamp, capture_id
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "CONNECTION_OBSERVED",
+                    src_ip,
+                    dst_ip,
+                    f"Observed {flow_protocol} communication between endpoints during live capture.",
+                    flow_ts,
+                    self.capture_id,
+                )
+            )
+        self.pending_flows.clear()
+
         self.connection.execute(
             """
             UPDATE capture_sessions

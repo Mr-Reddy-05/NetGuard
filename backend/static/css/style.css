@@ -145,6 +145,8 @@ h2 { margin: 0; font-size: 16px; letter-spacing: -.2px; }
 .search-input, .filter-select { min-height: 34px; padding: 0 11px; outline: none; border: 1px solid #29394e; border-radius: 6px; color: #d6e0ee; background: #0b1422; font-size: 11px; }
 .search-input { flex: 1 1 210px; max-width: 320px; }
 .search-input:focus, .filter-select:focus { border-color: #2684a0; }
+.toggle-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 11px; border: 1px solid #29394e; border-radius: 6px; background: #0b1422; color: #c7d5e8; font-size: 11px; cursor: pointer; user-select: none; }
+.toggle-chip input { accent-color: var(--cyan); cursor: pointer; }
 
 .table-scroll { width: 100%; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }

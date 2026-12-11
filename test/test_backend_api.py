@@ -236,11 +236,20 @@ def test_destination_ip_pipeline_ipv4_ipv6_and_none(monkeypatch, tmp_path):
     assert filtered_alerts["count"] == 1
     assert filtered_alerts["data"][0]["alert_type"] == "DNS_LONG_QUERY_NAME"
 
-    # Events keep destination_ip for alerts, and None (never source_ip) for HOST_OBSERVED
+    # Events keep destination_ip for alerts and CONNECTION_OBSERVED flows, and None for HOST_OBSERVED
     events_payload = client.get(f"/api/events?capture_id={writer.capture_id}&limit=50").get_json()
     host_events = [e for e in events_payload["data"] if e["event_type"] == "HOST_OBSERVED"]
     assert len(host_events) >= 1
     assert all(e["destination_ip"] is None for e in host_events)
+    conn_events = [e for e in events_payload["data"] if e["event_type"] == "CONNECTION_OBSERVED"]
+    assert {(e["source_ip"], e["destination_ip"]) for e in conn_events} == {
+        ("192.168.1.50", "8.8.8.8"),
+        ("fe80::1", "2001:4860:4860::8888"),
+        ("10.0.0.10", "10.0.0.20"),
+    }
+    dst_only = client.get(f"/api/events?capture_id={writer.capture_id}&has_destination=true&limit=50").get_json()
+    assert dst_only["count"] == 6
+    assert all(e["destination_ip"] for e in dst_only["data"])
     scan_events = [e for e in events_payload["data"] if e["event_type"] == "POSSIBLE_PORT_SCAN"]
     assert len(scan_events) == 1
     assert scan_events[0]["source_ip"] == "10.0.0.10"

@@ -37,7 +37,7 @@ const state = {
     "REPEATED_CONNECTION_ATTEMPTS",
     "UNUSUAL_PROTOCOL_USAGE",
   ]),
-  knownEventTypes: new Set(["HOST_OBSERVED"]),
+  knownEventTypes: new Set(["HOST_OBSERVED", "CONNECTION_OBSERVED"]),
   charts: {
     ovProtocol: null,
     ovProtocolBar: null,
@@ -1250,6 +1250,7 @@ async function loadEventsOnly() {
       offset: state.eventsOffset,
       event_type: $("eventTypeFilter").value,
       search: $("eventSearch").value.trim(),
+      has_destination: $("eventHasDstToggle").checked ? "true" : "",
       order: $("eventOrderSelect").value,
     });
     const eventsRes = await fetchAPI(`/api/events${eventQuery}`);
@@ -1279,6 +1280,7 @@ async function loadDashboard() {
       offset: state.eventsOffset,
       event_type: $("eventTypeFilter").value,
       search: $("eventSearch").value.trim(),
+      has_destination: $("eventHasDstToggle").checked ? "true" : "",
       order: $("eventOrderSelect").value,
     });
 
@@ -1395,7 +1397,7 @@ document.addEventListener("DOMContentLoaded", () => {
     state.eventsOffset = 0;
     loadEventsOnly();
   });
-  ["eventTypeFilter", "eventOrderSelect", "eventLimitSelect"].forEach((id) => {
+  ["eventTypeFilter", "eventOrderSelect", "eventLimitSelect", "eventHasDstToggle"].forEach((id) => {
     $(id).addEventListener("change", () => {
       state.eventsOffset = 0;
       loadEventsOnly();

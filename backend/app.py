@@ -440,6 +440,7 @@ def get_events():
 
     event_type = (request.args.get("event_type") or "").strip()
     search = (request.args.get("search") or "").strip()
+    has_destination = (request.args.get("has_destination") or "").strip().lower()
     order = (request.args.get("order") or "desc").strip().lower()
     order_dir = "ASC" if order == "asc" else "DESC"
 
@@ -453,6 +454,9 @@ def get_events():
     if event_type and event_type.lower() != "all":
         clauses.append("LOWER(COALESCE(event_type, '')) = LOWER(?)")
         params.append(event_type)
+
+    if has_destination in {"true", "1", "yes"}:
+        clauses.append("destination_ip IS NOT NULL AND TRIM(destination_ip) != ''")
 
     if search:
         clauses.append(
