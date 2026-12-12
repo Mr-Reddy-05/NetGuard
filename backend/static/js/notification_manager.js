@@ -1,8 +1,8 @@
 (() => {
   "use strict";
   const POLL_INTERVAL_MS = 2000;
-  const HIGH_SOUND_URL = "/static/audio/high-alert.mp3";
-  const MEDIUM_SOUND_URL = "/static/audio/medium-alert.mp3";
+  const HIGH_SOUND_URL = "/static/audio/Red%20Alert%20Sound%20Effect%20-%20Free%20Download%20%26%20No%20Copyright.mp3";
+  const MEDIUM_SOUND_URL = "/static/audio/ALARM%20ALERT%20Message%20Ringtone%F0%9F%92%A4%20Notification%20Ringtone%20Msg%20Tone%20Sound%20Effect%20for%20Video%20%26%20Vlogs.mp3";
   let lastSeenId = 0, pollTimer = null, polling = false, soundReady = false, baselineReady = false;
   let highAudio, mediumAudio, lastScope = null;
   const displayedIds = new Set();
