@@ -150,43 +150,48 @@ The packet-processing and detection modules primarily use the Python standard li
 ## Architecture and Data Flow
 
 ```text
-                 NETWORK INTERFACE
-                         |
-                         v
-                      dumpcap
-                         |
-                         v
-                  ORIGINAL PCAPNG
-                         |
-                         v
-                       TShark
-                         |
-                         v
-                PACKET METADATA ROWS
-                         |
-          +--------------+------------------+
-          |              |                  |
-          v              v                  v
-    Packet Statistics  HostMonitor     Detection Modules
-                                          |
-                           +--------------+--------------+
-                           |              |              |
-                           v              v              v
-                       DNSMonitor   PortScanDetector  TrafficAnomalyDetector
-                           |              |              |
-                           +--------------+--------------+
-                                          |
-                                          v
-                                     AlertEngine
-                                          |
-                                          v
-                                Normalized Alerts
-                                          |
-                    +---------------------+------------------+
-                    |                                        |
-                    v                                        v
-              Terminal Summary                         Host Report
-                                                       (Word DOCX)
+                    NETWORK INTERFACE
+                            |
+                         dumpcap
+                            |
+                +-----------+-----------+
+                |                       |
+                v                       v
+          ORIGINAL PCAPNG          TShark stream
+                |                       |
+                |                 PACKET METADATA
+                |                       |
+                |          +------------+-------------+
+                |          |            |             |
+                |          v            v             v
+                |     Statistics   HostMonitor   Detection Modules
+                |                               DNS / Port Scan /
+                |                               Traffic Anomalies
+                |                                      |
+                |                                      v
+                |                                  AlertEngine
+                |                                      |
+                +----------------------+---------------+
+                                       |
+                                       v
+                              SQLite Live Writer
+                                       |
+                                       v
+                                SQLite Database
+                                       |
+                                       v
+                                  Flask API
+                                       |
+                                       v
+                                Web Dashboard
+                             Overview / Hosts /
+                           Traffic / Alerts /
+                         Events / Capture Sessions
+
+          Saved PCAPNG --> Offline TShark Analysis
+                                  |
+                                  v
+                         Word Host Report
 ```
 
 ## Project Structure
@@ -480,6 +485,8 @@ This validation demonstrates matching PCAPNG, offline-analysis, and SQLite accou
 | Day 12 | DNS query monitoring, query-frequency detection, long-query-name checks, and DNS activity summaries |
 | Day 13 | Fixed-window traffic anomaly detection for packet volume, byte volume, repeated TCP connection attempts, and configurable protocol thresholds |
 | Day 14 | Centralized alert normalization, severity assignment, evidence preservation, cooldown-based suppression, and unified alert summary |
+| Dashboard integration | Flask web dashboard, JSON APIs, SQLite-backed capture/session history, host/traffic/alert/event views |
+| Notification integration | Browser desktop notifications and severity-based in-dashboard alert sounds/cards |
 
 ## Technical Notes
 
