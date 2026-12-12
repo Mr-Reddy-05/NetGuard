@@ -16,6 +16,7 @@ The project is being developed incrementally as an individual cybersecurity lear
 - [Detection Logic and Default Configuration](#detection-logic-and-default-configuration)
 - [Installation](#installation)
 - [Running NetGuard](#running-netguard)
+- [Web Dashboard and API](#web-dashboard-and-api)
 - [Testing and Validation](#testing-and-validation)
 - [Capture and Database Integrity Verification](#capture-and-database-integrity-verification)
 - [Development Progress](#development-progress)
@@ -144,7 +145,7 @@ The report is stored separately from the original PCAPNG capture.
 | Linux / Ubuntu | Development and execution environment |
 | Git and GitHub | Version control and project hosting |
 
-The packet-processing and detection modules primarily use the Python standard library. Word report generation requires `python-docx`.
+The packet-processing and detection modules primarily use the Python standard library. The Flask dashboard requires `Flask`, Word report generation requires `python-docx`, and automated tests use `pytest`. Install the complete Python dependency set from `requirements.txt`.
 
 ## Architecture and Data Flow
 
@@ -202,6 +203,12 @@ The main modules in the repository are:
 | `traffic_anomaly.py` | Detects packet-volume, byte-volume, repeated-connection, and configured protocol anomalies |
 | `alert_engine.py` | Normalizes alerts, preserves evidence, assigns severity, and suppresses repeats |
 | `host_report.py` | Generates observed-address Word reports |
+| `backend/app.py` | Flask dashboard and JSON API |
+| `backend/templates/dashboard.html` | Dashboard interface |
+| `backend/static/js/` | Dashboard interactions and alert notifications |
+| `backend/static/css/` | Dashboard and notification styles |
+| `database/` | SQLite schema, safe migrations, and live database writer |
+| `test/` | Automated pytest coverage |
 | `captures/` | Stores original PCAPNG captures |
 | `reports/` | Stores generated Word reports |
 
@@ -232,8 +239,7 @@ Protocol-specific anomaly thresholds are configurable. The integrated workflow c
 - Linux environment with Python 3.
 - Wireshark command-line utilities: `dumpcap` and `tshark`.
 - Permission to capture packets on the selected network interface.
-- Python package: `python-docx`.
-- Optional for running automated tests: `pytest`.
+- Python packages listed in `requirements.txt` (`Flask`, `python-docx`, and `pytest`).
 
 ### 1. Clone the repository
 
@@ -253,7 +259,7 @@ source .venv/bin/activate
 
 ```bash
 python -m pip install --upgrade pip
-python -m pip install python-docx pytest
+python -m pip install -r requirements.txt
 ```
 
 ### 4. Install Wireshark command-line tools
@@ -288,7 +294,7 @@ Start the monitor:
 python live_capture.py
 ```
 
-The current `live_capture.py` configuration selects the `wlo1` interface. If your active network interface has a different name, update the `interface` value in `start_capture()` before running the program.
+The current `live_capture.py` configuration selects the `wlo1` interface. If your active network interface has a different name, update the `interface` value in `start_capture()` before running the program. The Flask dashboard is a separate process; start it using the instructions below.
 
 NetGuard will:
 
@@ -324,9 +330,37 @@ system security profile, its administrator must grant read access to this
 project's capture directory. NetGuard does not make capture files world-readable
 or change system security policy automatically.
 
+## Web Dashboard and API
+
+Start the Flask dashboard from the repository root in a second terminal, with the virtual environment active:
+
+```bash
+python -m backend.app
+```
+
+Open `http://127.0.0.1:5000/dashboard` in your browser. The dashboard reads the SQLite database populated by the live capture process. Start or stop packet capture separately with `python live_capture.py` in the first terminal.
+
+The dashboard includes an overview, observed hosts, traffic analysis, security alerts, network events, and capture-session history. Its JSON API includes:
+
+- `GET /api/summary`
+- `GET /api/hosts`
+- `GET /api/traffic`
+- `GET /api/alerts`
+- `GET /api/events`
+- `GET /api/captures`
+- `GET /api/captures/<capture_id>`
+
+The dashboard loads Chart.js and web fonts from external CDNs, so those visual assets require an internet connection. Browser desktop notifications require permission, and alert audio must be enabled by the user through the dashboard control. Use a modern browser and keep the dashboard open to receive live alert notifications.
+
 ## Testing and Validation
 
-NetGuard has been tested using module-level checks, saved PCAPNG files, normal browsing traffic, and controlled network activity.
+Run the automated test suite from the repository root:
+
+```bash
+pytest -q
+```
+
+Tests use temporary SQLite databases and mocked capture processes where appropriate; they do not require live packet capture. NetGuard has also been tested using saved PCAPNG files, normal browsing traffic, and controlled network activity.
 
 ### DNS monitoring validation
 
@@ -478,7 +512,7 @@ NetGuard analyses available packet metadata. It does not decrypt TLS, QUIC, or o
 7. Observed addresses do not prove the identity of physical devices or users.
 8. Traffic direction depends on known local interface addresses; unknown direction is not guessed.
 9. The host monitor contains ARP and NDP counters, but the current TShark extraction pipeline does not yet populate all NDP fields.
-10. The project does not decrypt application traffic, provide a graphical dashboard, or automatically block traffic.
+10. The project does not decrypt application traffic or automatically block traffic.
 11. The capture interface is currently configured as `wlo1` in `live_capture.py` and may need to be changed on another system.
 
 ## Future Improvements
@@ -488,13 +522,12 @@ NetGuard analyses available packet metadata. It does not decrypt TLS, QUIC, or o
 - Expand protocol-specific detection rules and validation.
 - Add more controlled integration tests for each detector.
 - Improve alert persistence and exportable alert reports.
-- Add a graphical dashboard for live monitoring and historical analysis.
 - Make network-interface selection configurable.
 - Improve configuration management and deployment documentation.
 
 ## Conclusion
 
-NetGuard has grown from a Python learning exercise into a modular network-monitoring and threat-detection prototype. It can capture and preserve live network traffic, analyse packet metadata, calculate protocol statistics, monitor observed network addresses, detect selected DNS and traffic anomalies, identify possible TCP port scans, centralize alerts, and generate Word reports.
+NetGuard has grown from a Python learning exercise into a modular network-monitoring and threat-detection prototype with a Flask web dashboard. It can capture and preserve live network traffic, analyse packet metadata, calculate protocol statistics, monitor observed network addresses, detect selected DNS and traffic anomalies, identify possible TCP port scans, centralize alerts, persist capture and alert data in SQLite, present historical and live monitoring views, deliver browser notifications, and generate Word reports.
 
 The project is being developed incrementally, with each detection feature validated through controlled tests and saved packet captures. Its alerts are intended to guide further investigation rather than make definitive security judgments.
 
@@ -502,4 +535,4 @@ The project is being developed incrementally, with each detection feature valida
 
 Project: NetGuard – Network Traffic Monitoring and Threat Detection System  
 Development Progress: Completed through Day 14  
-Project Status: Working prototype; further development in progress.
+Project Status: Integrated educational prototype; detection remains heuristic-based and further development is possible.
