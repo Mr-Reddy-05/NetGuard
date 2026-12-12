@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import live_capture
 
 
-def test_analyze_capture_passes_original_file_to_tshark(tmp_path, monkeypatch):
+def test_analyze_capture_uses_temporary_copy_for_tshark(tmp_path, monkeypatch):
     capture_file = tmp_path / "existing.pcapng"
     capture_file.touch()
     process = SimpleNamespace(
@@ -23,8 +23,13 @@ def test_analyze_capture_passes_original_file_to_tshark(tmp_path, monkeypatch):
 
     live_capture.analyze_capture(capture_file)
 
-    assert popen.call_args.args[0][2] == str(capture_file.resolve())
-    assert run.call_args.args[0][2] == str(capture_file.resolve())
+    packet_capture_path = Path(popen.call_args.args[0][2])
+    hierarchy_capture_path = Path(run.call_args.args[0][2])
+
+    assert packet_capture_path.name == "analysis.pcapng"
+    assert packet_capture_path.parent.name.startswith("netguard_")
+    assert hierarchy_capture_path == packet_capture_path
+    assert packet_capture_path != capture_file.resolve()
 
 
 def test_analyze_captures_directory_processes_all_pcapng_and_reports_failures(
