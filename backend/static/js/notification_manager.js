@@ -73,17 +73,29 @@
   async function enableNotificationsAndSound() {
     const button = byId("ngEnableAlertsBtn");
     if (button) { button.disabled = true; button.textContent = "Enabling…"; }
+
+    // Start both audio unlock attempts synchronously from the user's click.
+    // Do not await notification permission first: that can lose the browser's
+    // transient user activation required by HTMLMediaElement.play().
+    const highUnlockPromise = unlockAudio(highAudio);
+    const mediumUnlockPromise = unlockAudio(mediumAudio);
+
     let permissionGranted = !("Notification" in window);
-    if ("Notification" in window) {
+    const permissionPromise = (async () => {
+      if (!("Notification" in window)) return true;
       try {
         const permission = Notification.permission === "default"
           ? await Notification.requestPermission() : Notification.permission;
-        permissionGranted = permission === "granted";
-      } catch (_error) { permissionGranted = false; }
-    }
-    const highUnlocked = await unlockAudio(highAudio);
-    const mediumUnlocked = await unlockAudio(mediumAudio);
+        return permission === "granted";
+      } catch (_error) { return false; }
+    })();
+
+    const [highUnlocked, mediumUnlocked, permissionResult] = await Promise.all([
+      highUnlockPromise, mediumUnlockPromise, permissionPromise
+    ]);
+    permissionGranted = permissionResult;
     soundReady = highUnlocked && mediumUnlocked;
+
     if (button) {
       button.disabled = false;
       button.textContent = soundReady && permissionGranted ? "Desktop alerts enabled"
