@@ -1,0 +1,30 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Local databases and SQLite sidecar files
+database/*.db
+database/*.db-*
+*.sqlite
+*.sqlite3
+
+# Generated packet captures and reports
+captures/*.pcap
+captures/*.pccap
+captures/*.pcapng
+reports/*.docx
+
+# Temporary files and editor metadata
+*.tmp
+*.swp
+.DS_Store
+.vscode/
+.idea/
