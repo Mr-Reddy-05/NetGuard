@@ -1,5 +1,6 @@
 import os
 import json
+import argparse
 os.umask(0o027)
 import subprocess
 import signal
@@ -498,6 +499,60 @@ def analyze_capture(capture_file, alert_engine=None, local_ips=None):
     return packets, hierarchy, host_monitor, dns_monitor
 
 
+def analyze_captures_directory(capture_directory=None):
+    """Analyse every PCAPNG file in a directory and report per-file failures.
+
+    Returns the number of successfully analysed captures.
+    """
+    project_directory = Path(__file__).resolve().parent
+    capture_directory = (
+        Path(capture_directory) if capture_directory is not None
+        else project_directory / "captures"
+    )
+    capture_files = sorted(capture_directory.glob("*.pcapng"))
+    if not capture_files:
+        print(f"No .pcapng files found in: {capture_directory}")
+        return 0
+
+    report_directory = capture_directory.parent / "reports"
+    report_directory.mkdir(parents=True, exist_ok=True)
+    successful = 0
+
+    for capture_file in capture_files:
+        print("\n" + "=" * 70)
+        print(f"ANALYSING CAPTURE: {capture_file.name}")
+        print("=" * 70)
+        alert_engine = AlertEngine(cooldown=30)
+        try:
+            packets, hierarchy, host_monitor, dns_monitor = analyze_capture(
+                capture_file, alert_engine
+            )
+            display_statistics(packets)
+            report_file = report_directory / (
+                f"unique_addresses_{capture_file.stem}.docx"
+            )
+            generate_host_report(host_monitor, report_file, capture_file)
+            print("\nHOST DETAILS REPORT")
+            print(f"Saved Word report : {report_file}")
+            display_host_summary(host_monitor)
+            dns_monitor.display_summary()
+            display_hierarchy(hierarchy)
+            summary = alert_engine.get_summary()
+            print("\nCENTRAL ALERT SUMMARY")
+            print(f"Total Alerts Processed : {summary['total_alerts']}")
+            print(f"Suppressed Alerts      : {summary['suppressed_alerts']}")
+            print(f"Active Alert Identities: {summary['active_fingerprints']}")
+            successful += 1
+        except Exception as error:
+            print(f"Could not analyse {capture_file.name}: {error}")
+            continue
+
+    print(
+        f"\nOffline analysis completed: {successful} of "
+        f"{len(capture_files)} capture(s) processed successfully."
+    )
+    return successful
+
 def display_hierarchy(hierarchy):
     """Display the complete protocol hierarchy."""
 
@@ -837,4 +892,20 @@ def start_capture():
 
 
 if __name__ == "__main__":
-    start_capture()
+    parser = argparse.ArgumentParser(description="NetGuard network traffic monitor")
+    parser.add_argument(
+        "--analyze-captures",
+        action="store_true",
+        help="analyse all PCAPNG files in the captures directory without live capture"
+    )
+    parser.add_argument(
+        "--capture-directory",
+        type=Path,
+        default=None,
+        help="optional directory containing PCAPNG files (used with --analyze-captures)"
+    )
+    args = parser.parse_args()
+    if args.analyze_captures:
+        analyze_captures_directory(args.capture_directory)
+    else:
+        start_capture()
